@@ -259,6 +259,8 @@ body {
   border-radius: 0.5rem;
   background: var(--color-base-100);
   box-shadow: 0 0.5rem 2rem rgb(20 32 60 / 0.35);
+  /* Room for the undo message when scrolled into view */
+  scroll-margin-bottom: 5.5rem;
   visibility: hidden;
   pointer-events: none;
 }
@@ -297,6 +299,22 @@ body {
 .is-pinned .tile {
   outline: 3px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Scrolls on its own so that a long history leaves the details in view */
+.history {
+  max-height: 11rem;
+  margin-top: 0.25rem;
+  overflow-y: auto;
+}
+
+.history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.125rem;
+  /* Keeps the buttons clear of the scrollbar */
+  padding-right: 0.75rem;
 }
 
 .undo-toast {

@@ -15,6 +15,7 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :habit, Liripip.Habits.Habit, required: true
   attr :pinned, :boolean, required: true
   attr :completion_form, :any, required: true, doc: "the form for another day, when pinned"
+  attr :history, :map, required: true, doc: "the completions to show, when opened"
   attr :today, Date, required: true
 
   def tile_slot(assigns) do
@@ -66,6 +67,7 @@ defmodule LiripipWeb.HabitLive.Components do
             />
             <.button class="btn mt-1">Record</.button>
           </.form>
+          <.history history={@history} />
           <div class="mt-2 flex gap-5">
             <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
             <button
@@ -85,7 +87,10 @@ defmodule LiripipWeb.HabitLive.Components do
             this.details = this.el.querySelector(".tile-details")
             this.place = () => this.placeDetails()
             this.el.addEventListener("mouseenter", this.place)
-            this.el.addEventListener("focusin", this.place)
+            this.el.addEventListener("focusin", (event) => {
+              this.lastFocused = event.target
+              this.place()
+            })
             this.place()
 
             // LiveView has no binding for double clicks. The two clicks also
@@ -97,6 +102,21 @@ defmodule LiripipWeb.HabitLive.Components do
           // The server doesn't know these attributes and removes them on updates
           updated() {
             this.place()
+            this.keepInView()
+          },
+          // While pinned, opening the history makes the details taller, and
+          // removing a completion can move the tile across the page, which
+          // also makes the browser drop the focus. Pinning itself must not
+          // scroll, or the second half of a double click would miss the tile.
+          keepInView() {
+            const pinned = this.el.classList.contains("is-pinned")
+            if (pinned && this.wasPinned) {
+              this.details.scrollIntoView({block: "nearest"})
+              if (document.activeElement === document.body && this.lastFocused?.isConnected) {
+                this.lastFocused.focus({preventScroll: true})
+              }
+            }
+            this.wasPinned = pinned
           },
           // Open towards the side of the window that has room
           placeDetails() {
@@ -109,6 +129,56 @@ defmodule LiripipWeb.HabitLive.Components do
         }
       </script>
     </li>
+    """
+  end
+
+  attr :history, :map, required: true
+
+  defp history(assigns) do
+    ~H"""
+    <div class="mt-3">
+      <button
+        id="history-toggle"
+        type="button"
+        class="cursor-pointer underline"
+        phx-click="toggle_history"
+        aria-expanded={to_string(@history != nil)}
+        aria-controls="history"
+      >
+        {if(@history, do: "Hide history", else: "History")}
+      </button>
+      <div :if={@history} id="history" class="history">
+        <ul>
+          <li :for={completion <- @history.completions} id={"completion-#{completion.id}"}>
+            <span>{Format.date(completion.completed_on)}</span>
+            <button
+              :if={!match?([_], @history.completions)}
+              type="button"
+              class="cursor-pointer underline"
+              aria-label={"Remove #{Format.date(completion.completed_on)}"}
+              phx-click={
+                JS.push("remove_completion", value: %{id: completion.id})
+                |> JS.focus(to: "#history-toggle")
+              }
+            >
+              Remove
+            </button>
+          </li>
+        </ul>
+        <button
+          :if={@history.older?}
+          id="show-older"
+          type="button"
+          class="cursor-pointer underline"
+          phx-click="show_older"
+        >
+          Show older
+        </button>
+        <p :if={match?([_], @history.completions)} id="only-completion">
+          A habit needs at least one completion. Add the right date first, then remove this one.
+        </p>
+      </div>
+    </div>
     """
   end
 

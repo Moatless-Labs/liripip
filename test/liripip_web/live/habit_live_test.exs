@@ -5,6 +5,8 @@ defmodule LiripipWeb.HabitLiveTest do
   import Liripip.AccountsFixtures
   import Liripip.HabitsFixtures
 
+  alias Liripip.Habits
+
   setup :register_and_log_in_user
 
   defp names(lv) do
@@ -64,7 +66,7 @@ defmodule LiripipWeb.HabitLiveTest do
 
   describe "adding a habit" do
     test "asks for a name, an interval and the last time", %{conn: conn, scope: scope} do
-      today = Liripip.Habits.today(scope)
+      today = Habits.today(scope)
       {:ok, lv, _html} = live(conn, ~p"/")
       lv |> element("#new-habit") |> render_click()
       assert_patch(lv, ~p"/habits/new")
@@ -90,7 +92,7 @@ defmodule LiripipWeb.HabitLiveTest do
 
     test "explains mistakes while typing and when saving", %{conn: conn, scope: scope} do
       {:ok, lv, _html} = live(conn, ~p"/habits/new")
-      future = Date.add(Liripip.Habits.today(scope), 1)
+      future = Date.add(Habits.today(scope), 1)
 
       assert lv
              |> form("#habit-form", habit: %{name: "Call mom", last_completed_on: future})
@@ -193,7 +195,7 @@ defmodule LiripipWeb.HabitLiveTest do
       habit = habit_fixture(scope, name: "Call mom", days_ago: 6)
       {:ok, lv, _html} = live(conn, ~p"/")
       lv |> element("#tile-#{habit.id}") |> render_click()
-      %{lv: lv, habit: habit, today: Liripip.Habits.today(scope)}
+      %{lv: lv, habit: habit, today: Habits.today(scope)}
     end
 
     defp record(lv, date) do
@@ -219,6 +221,99 @@ defmodule LiripipWeb.HabitLiveTest do
       assert record(lv, Date.add(today, 1)) =~ "in the future"
       assert record(lv, Date.add(today, -6)) =~ "is already recorded"
       assert has_element?(lv, ".is-pinned")
+    end
+  end
+
+  describe "history" do
+    setup %{conn: conn, scope: scope} do
+      habit = habit_fixture(scope, name: "Call mom", days_ago: 6)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      %{lv: lv, habit: habit, today: Habits.today(scope)}
+    end
+
+    defp complete(scope, habit, date) do
+      {:ok, completion} = Habits.complete_habit(scope, habit, %{completed_on: date})
+      completion
+    end
+
+    defp open_history(lv), do: lv |> element("#history-toggle") |> render_click()
+    defp remove(lv, id), do: lv |> element("#completion-#{id} button") |> render_click()
+
+    test "opens and closes, and starts closed on the next tile", context do
+      %{lv: lv, scope: scope} = context
+      other = habit_fixture(scope)
+      open_history(lv)
+      assert has_element?(lv, "#history li")
+      lv |> element("#history-toggle") |> render_click()
+      refute has_element?(lv, "#history")
+
+      open_history(lv)
+      lv |> element("#tile-#{other.id}") |> render_click()
+      refute has_element?(lv, "#history")
+    end
+
+    test "removing the latest completion counts from the one before", context do
+      %{lv: lv, scope: scope, habit: habit, today: today} = context
+      mistake = complete(scope, habit, Date.add(today, -1))
+      open_history(lv)
+      assert has_element?(lv, "#history li:first-child#completion-#{mistake.id}")
+
+      remove(lv, mistake.id)
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+      refute has_element?(lv, "#completion-#{mistake.id}")
+      assert has_element?(lv, "#habit-#{habit.id}.is-pinned")
+
+      lv |> element("#undo button") |> render_click()
+      assert has_element?(lv, "#tile-#{habit.id}", "9 days left")
+    end
+
+    test "removing an older completion leaves the due date alone", context do
+      %{lv: lv, scope: scope, habit: habit, today: today} = context
+      older = complete(scope, habit, Date.add(today, -8))
+      open_history(lv)
+      remove(lv, older.id)
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+      refute has_element?(lv, "#completion-#{older.id}")
+    end
+
+    test "explains why the only completion stays", %{lv: lv} do
+      open_history(lv)
+      assert has_element?(lv, "#only-completion")
+      refute has_element?(lv, "#history li button")
+    end
+
+    test "picks up changes made elsewhere", context do
+      %{lv: lv, scope: scope, habit: habit, today: today} = context
+      open_history(lv)
+      completion = complete(scope, habit, today)
+      assert has_element?(lv, "#completion-#{completion.id} button")
+
+      {:ok, _} = Habits.delete_completion(scope, completion.id)
+      assert has_element?(lv, "#only-completion")
+
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      refute has_element?(lv, "#history")
+    end
+
+    test "loads long histories in parts", context do
+      %{lv: lv, scope: scope, habit: habit, today: today} = context
+      for days <- 7..30, do: complete(scope, habit, Date.add(today, -days))
+      open_history(lv)
+      assert has_element?(lv, "#history li:nth-child(20)")
+      refute has_element?(lv, "#history li:nth-child(21)")
+
+      lv |> element("#show-older") |> render_click()
+      assert has_element?(lv, "#history li:nth-child(25)")
+      refute has_element?(lv, "#show-older")
+    end
+
+    test "other people's completions can't be removed", %{lv: lv, today: today} do
+      owner = user_scope_fixture()
+      theirs = complete(owner, habit_fixture(owner, days_ago: 2), today)
+      render_click(lv, "remove_completion", %{"id" => theirs.id})
+      assert Liripip.Repo.reload(theirs)
+      refute has_element?(lv, "#undo")
     end
   end
 
