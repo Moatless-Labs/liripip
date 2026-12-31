@@ -62,12 +62,10 @@ defmodule Liripip.Accounts do
   reveal which ones exist.
   """
   def log_in(email, password, visitor) when is_binary(email) and is_binary(password) do
-    by_visitor = {:log_in_visitor, visitor}
-    by_account = log_in_account_key(email)
-
     # The visitor comes first, so that one who is refused can't go on to use up
     # the attempts of other people's accounts
-    with :ok <- RateLimit.attempt(by_visitor, @logins_per_visitor),
+    with :ok <- RateLimit.attempt({:log_in_visitor, visitor}, @logins_per_visitor),
+         by_account = {:log_in_account, email_key(email)},
          :ok <- RateLimit.attempt(by_account, @failed_logins_per_account) do
       if user = get_user_by_email_and_password(email, password) do
         RateLimit.reset(by_account, @failed_logins_per_account)
@@ -78,9 +76,13 @@ defmodule Liripip.Accounts do
     end
   end
 
-  # Emails are case-insensitive, and longer ones than this can't have an account
-  defp log_in_account_key(email), do: {:log_in_account, normalize_email(email)}
-  defp normalize_email(email), do: email |> String.slice(0, 160) |> String.downcase()
+  # The same for every spelling that finds the same account. Only the database
+  # knows which those are, because its idea of lowercase depends on its locale.
+  # Hashed because the text can be as long as a request may be.
+  defp email_key(email) do
+    %{rows: [[lowercase]]} = Repo.query!("SELECT lower($1::text)", [email], log: false)
+    :crypto.hash(:sha256, lowercase)
+  end
 
   @doc """
   Gets a single user.
@@ -272,7 +274,7 @@ defmodule Liripip.Accounts do
     with {:ok, _} = result <-
            user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
       # Failed attempts at the old password shouldn't keep the owner out
-      RateLimit.reset(log_in_account_key(user.email), @failed_logins_per_account)
+      RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
       result
     end
   end
@@ -296,7 +298,7 @@ defmodule Liripip.Accounts do
            RateLimit.attempt({:password_reset_visitor, visitor}, @password_resets_per_visitor),
          :ok <-
            RateLimit.attempt(
-             {:password_reset_email, normalize_email(email)},
+             {:password_reset_email, email_key(email)},
              @password_resets_per_email
            ),
          %User{} = user <- get_user_by_email(email) do

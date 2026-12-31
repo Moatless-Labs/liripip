@@ -78,6 +78,24 @@ defmodule Liripip.AccountsTest do
       assert {:ok, _} = Accounts.log_in(other.email, valid_user_password(), visitor)
     end
 
+    test "counts every spelling that finds the account together", %{visitor: visitor} do
+      user = user_fixture(email: "i#{unique_user_email()}")
+      lookalike = String.replace_prefix(user.email, "i", "İ")
+      # Depends on the locale of the database
+      same_account? = Accounts.get_user_by_email(lookalike) != nil
+
+      fail(user.email, visitor, 9)
+      result = Accounts.log_in(lookalike, "wrong", visitor)
+      assert match?({:error, {:rate_limited, _}}, result) == same_account?
+    end
+
+    test "keeps little in memory for a huge email", %{visitor: visitor} do
+      huge = "a" <> String.duplicate("\u0301", 100_000)
+      before = :ets.info(Liripip.RateLimit, :memory)
+      Accounts.log_in(huge, "wrong", visitor)
+      assert (:ets.info(Liripip.RateLimit, :memory) - before) * 8 < 50_000
+    end
+
     test "treats emails without an account the same" do
       assert {:error, {:rate_limited, _}} = fail(unique_user_email(), make_ref(), 10)
     end
