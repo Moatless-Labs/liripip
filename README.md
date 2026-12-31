@@ -74,6 +74,22 @@ docker compose exec app bin/liripip eval 'Liripip.Release.create_user("me@exampl
 docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@example.com")'
 ```
 
+### Limits on repeated attempts
+
+| What | Limit |
+| --- | --- |
+| Failed logins to one account | 10 in 5 minutes |
+| Logins by one visitor | 50 in 5 minutes |
+
+The time runs from the first attempt. After too many, people are told how long
+is left.
+
+A visitor is one IPv4 address, or one IPv6 `/64` network. Logging in
+or choosing a new password clears the failed logins to that account.
+
+The counts are kept in memory. Restarting Liripip clears them, and several
+copies running side by side would each count on their own.
+
 ### Settings
 
 | Variable | Default | |

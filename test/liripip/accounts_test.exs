@@ -48,6 +48,62 @@ defmodule Liripip.AccountsTest do
     end
   end
 
+  describe "log_in/3" do
+    setup do
+      %{user: user_fixture(), visitor: make_ref()}
+    end
+
+    defp fail(email, visitor, times) do
+      for _ <- 1..times, do: Accounts.log_in(email, "wrong", visitor)
+      Accounts.log_in(email, "wrong", visitor)
+    end
+
+    test "returns the user or says the credentials are wrong", %{user: user, visitor: visitor} do
+      assert {:ok, %{id: id}} = Accounts.log_in(user.email, valid_user_password(), visitor)
+      assert id == user.id
+      assert {:error, :invalid_credentials} = Accounts.log_in(user.email, "wrong", visitor)
+    end
+
+    test "refuses an account after 10 failures, from anywhere", %{user: user, visitor: visitor} do
+      assert {:error, :invalid_credentials} = fail(user.email, visitor, 9)
+      email = String.upcase(user.email)
+
+      assert {:error, {:rate_limited, seconds}} =
+               Accounts.log_in(email, valid_user_password(), make_ref())
+
+      assert seconds in 295..300
+
+      # Other accounts are not affected
+      other = user_fixture()
+      assert {:ok, _} = Accounts.log_in(other.email, valid_user_password(), visitor)
+    end
+
+    test "treats emails without an account the same" do
+      assert {:error, {:rate_limited, _}} = fail(unique_user_email(), make_ref(), 10)
+    end
+
+    test "refuses a visitor after 50 logins to any account", %{user: user, visitor: visitor} do
+      for _ <- 1..50, do: Accounts.log_in(unique_user_email(), "wrong", visitor)
+
+      assert {:error, {:rate_limited, _}} =
+               Accounts.log_in(user.email, valid_user_password(), visitor)
+
+      assert {:ok, _} = Accounts.log_in(user.email, valid_user_password(), make_ref())
+    end
+
+    test "forgets an account's failures after a success", %{user: user, visitor: visitor} do
+      fail(user.email, visitor, 8)
+      assert {:ok, _} = Accounts.log_in(user.email, valid_user_password(), visitor)
+      assert {:error, :invalid_credentials} = fail(user.email, visitor, 8)
+    end
+
+    test "allows the owner in again after a password change", %{user: user, visitor: visitor} do
+      fail(user.email, visitor, 10)
+      {:ok, _} = Accounts.update_user_password(user, %{password: "a brand new one"})
+      assert {:ok, _} = Accounts.log_in(user.email, "a brand new one", visitor)
+    end
+  end
+
   describe "register_user/1" do
     test "requires email to be set" do
       {:error, changeset} = Accounts.register_user(%{})

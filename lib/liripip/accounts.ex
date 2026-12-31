@@ -4,9 +4,15 @@ defmodule Liripip.Accounts do
   """
 
   import Ecto.Query, warn: false
+  alias Liripip.RateLimit
   alias Liripip.Repo
 
   alias Liripip.Accounts.{User, UserToken, UserNotifier}
+
+  # How many attempts are allowed, and the time in which they count.
+  # Keep "Limits on repeated attempts" in README.md up to date.
+  @failed_logins_per_account {10, :timer.minutes(5)}
+  @logins_per_visitor {50, :timer.minutes(5)}
 
   ## Database getters
 
@@ -43,6 +49,35 @@ defmodule Liripip.Accounts do
     user = Repo.get_by(User, email: email)
     if User.valid_password?(user, password), do: user
   end
+
+  @doc """
+  Checks an email and password for someone who wants to log in.
+
+  `visitor` is any term that identifies where the attempt comes from. Too many
+  logins by one visitor are refused, and so are too many failures for one
+  email. Emails without an account are treated the same, so a refusal doesn't
+  reveal which ones exist.
+  """
+  def log_in(email, password, visitor) when is_binary(email) and is_binary(password) do
+    by_visitor = {:log_in_visitor, visitor}
+    by_account = log_in_account_key(email)
+
+    # The visitor comes first, so that one who is refused can't go on to use up
+    # the attempts of other people's accounts
+    with :ok <- RateLimit.attempt(by_visitor, @logins_per_visitor),
+         :ok <- RateLimit.attempt(by_account, @failed_logins_per_account) do
+      if user = get_user_by_email_and_password(email, password) do
+        RateLimit.reset(by_account, @failed_logins_per_account)
+        {:ok, user}
+      else
+        {:error, :invalid_credentials}
+      end
+    end
+  end
+
+  # Emails are case-insensitive, and longer ones than this can't have an account
+  defp log_in_account_key(email),
+    do: {:log_in_account, email |> String.slice(0, 160) |> String.downcase()}
 
   @doc """
   Gets a single user.
@@ -216,9 +251,12 @@ defmodule Liripip.Accounts do
 
   """
   def update_user_password(user, attrs) do
-    user
-    |> User.password_changeset(attrs)
-    |> update_user_and_delete_all_tokens()
+    with {:ok, _} = result <-
+           user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
+      # Failed attempts at the old password shouldn't keep the owner out
+      RateLimit.reset(log_in_account_key(user.email), @failed_logins_per_account)
+      result
+    end
   end
 
   @doc ~S"""
