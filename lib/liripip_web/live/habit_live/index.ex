@@ -64,17 +64,33 @@ defmodule LiripipWeb.HabitLive.Index do
         }
       </script>
 
-      <ul :if={@habits != []} id="habits" class="tiles" phx-hook=".Tiles">
-        <.tile_slot
-          :for={habit <- @habits}
-          :key={habit.id}
-          habit={habit}
-          pinned={habit.id == @pinned_id}
-          completion_form={habit.id == @pinned_id && @completion_form}
-          history={if(habit.id == @pinned_id, do: @history)}
-          today={@today}
-        />
-      </ul>
+      <div :if={@habits != []} id="habits" class="habits" phx-hook=".Tiles">
+        <section
+          :for={{group, habits} <- @sections}
+          :key={group && group.id}
+          id={section_id(group)}
+          aria-labelledby={"#{section_id(group)}-name"}
+        >
+          <%!-- Without groups in use there is nothing to tell apart --%>
+          <h2
+            id={"#{section_id(group)}-name"}
+            class={if(match?([{nil, _}], @sections), do: "sr-only", else: "section-name")}
+          >
+            {if(group, do: group.name, else: "Ungrouped")}
+          </h2>
+          <ul class="tiles">
+            <.tile_slot
+              :for={habit <- habits}
+              :key={habit.id}
+              habit={habit}
+              pinned={habit.id == @pinned_id}
+              completion_form={habit.id == @pinned_id && @completion_form}
+              history={if(habit.id == @pinned_id, do: @history)}
+              today={@today}
+            />
+          </ul>
+        </section>
+      </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Tiles">
         // A tile that only moves isn't updated itself, so its open details need
@@ -88,7 +104,7 @@ defmodule LiripipWeb.HabitLive.Index do
             this.el.querySelector(".is-pinned")?.dispatchEvent(new Event("tile:moved"))
           },
           currentOrder() {
-            return Array.from(this.el.children, (tile) => tile.id).join()
+            return Array.from(this.el.querySelectorAll("section, .tile-slot"), (el) => el.id).join()
           }
         }
       </script>
@@ -124,6 +140,9 @@ defmodule LiripipWeb.HabitLive.Index do
     </Layouts.app>
     """
   end
+
+  defp section_id(nil), do: "ungrouped"
+  defp section_id(group), do: "group-#{group.id}"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -396,12 +415,15 @@ defmodule LiripipWeb.HabitLive.Index do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
     sort = Habits.get_sort(scope)
+    groups = Habits.list_groups(scope)
+    habits = Habits.list_habits(scope, today, sort)
 
     socket =
       assign(socket,
         today: today,
-        groups: Habits.list_groups(scope),
-        habits: Habits.list_habits(scope, today, sort),
+        groups: groups,
+        habits: habits,
+        sections: Habits.divide_by_group(habits, groups),
         sort_form: to_form(%{"sort" => sort}, id: "sort"),
         any_archived?: Habits.any_archived?(scope)
       )

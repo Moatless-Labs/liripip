@@ -192,6 +192,18 @@ body {
 }
 
 /* Habit tiles */
+.habits > section + section {
+  margin-top: 1.5rem;
+}
+
+.section-name {
+  margin-bottom: 0.5rem;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
@@ -288,13 +300,13 @@ body {
 
 /* The short delay keeps previews from flashing while the pointer passes by */
 @media (hover: hover) {
-  .tiles:not(:has(.is-pinned)) .tile:hover + .tile-details {
+  .habits:not(:has(.is-pinned)) .tile:hover + .tile-details {
     visibility: visible;
     transition: visibility 0s 250ms;
   }
 }
 
-.tiles:not(:has(.is-pinned)) .tile:focus-visible + .tile-details {
+.habits:not(:has(.is-pinned)) .tile:focus-visible + .tile-details {
   visibility: visible;
 }
 
