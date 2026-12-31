@@ -229,6 +229,9 @@ defmodule LiripipWeb.HabitLive.Index do
         |> assign(pinned_id: nil)
         |> offer_undo("Done today: #{habit.name}", {:completed, completion})
 
+      {:error, :not_found} ->
+        put_not_found(socket)
+
       {:error, _already_recorded} ->
         socket
         |> assign(pinned_id: nil)
@@ -247,9 +250,20 @@ defmodule LiripipWeb.HabitLive.Index do
           {:completed, completion}
         )
 
+      {:error, :not_found} ->
+        put_not_found(socket)
+
       {:error, changeset} ->
         assign(socket, completion_form: to_form(changeset))
     end
+  end
+
+  # The page catches up by itself, but this may arrive first
+  defp put_not_found(socket) do
+    socket
+    |> clear_flash()
+    |> assign(pinned_id: nil)
+    |> put_flash(:error, "This habit no longer exists.")
   end
 
   # Without this explanation, a tile that doesn't change would look broken

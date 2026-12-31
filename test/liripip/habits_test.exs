@@ -96,7 +96,7 @@ defmodule Liripip.HabitsTest do
     test "returns an error if the habit was just deleted", %{scope: scope} do
       habit = habit_fixture(scope, days_ago: 1)
       {:ok, _} = Habits.delete_habit(scope, habit)
-      assert {:error, %Ecto.Changeset{}} = Habits.complete_habit(scope, habit)
+      assert {:error, :not_found} = Habits.complete_habit(scope, habit)
     end
   end
 
@@ -134,6 +134,54 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  describe "archive_habit/2 and restore_habit/2" do
+    test "put a habit away and bring it back with its history", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 12)
+      {:ok, _} = Habits.complete_habit(scope, habit, %{completed_on: Date.add(today, -4)})
+      other = habit_fixture(scope)
+
+      assert {:ok, %{archived_at: %DateTime{}} = archived} = Habits.archive_habit(scope, habit)
+      assert Enum.map(Habits.list_habits(scope, today), & &1.id) == [other.id]
+      assert [%{last_completed_on: last}] = Habits.list_archived_habits(scope)
+      assert last == Date.add(today, -4)
+      assert_raise Ecto.NoResultsError, fn -> reload(scope, habit) end
+
+      assert {:ok, %{archived_at: nil}} = Habits.restore_habit(scope, archived)
+      assert Habits.list_archived_habits(scope) == []
+      assert reload(scope, habit).urgency.days_left == 6
+      assert {[_, _], false} = Habits.list_completions(scope, habit, 5)
+    end
+
+    test "an archived habit can't be done, also with an old copy of it", context do
+      %{scope: scope, today: today} = context
+      habit = habit_fixture(scope, days_ago: 4)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+
+      assert Habits.complete_habit(scope, habit) == {:error, :not_found}
+      older = %{completed_on: Date.add(today, -1)}
+      assert Habits.complete_habit(scope, archived, older) == {:error, :not_found}
+
+      {:ok, restored} = Habits.restore_habit(scope, archived)
+      assert {:ok, _} = Habits.complete_habit(scope, restored)
+    end
+
+    test "say when the habit is gone", %{scope: scope} do
+      habit = habit_fixture(scope)
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert Habits.archive_habit(scope, habit) == {:error, :not_found}
+      assert Habits.restore_habit(scope, habit) == {:error, :not_found}
+    end
+
+    test "are broadcast", %{scope: scope} do
+      habit = habit_fixture(scope)
+      Habits.subscribe(scope)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+      assert_receive :habits_changed
+      {:ok, _} = Habits.restore_habit(scope, archived)
+      assert_receive :habits_changed
+    end
+  end
+
   test "update_habit/3 and delete_habit/2", %{scope: scope} do
     habit = habit_fixture(scope)
     assert {:ok, habit} = Habits.update_habit(scope, habit, %{interval_count: 20})
@@ -154,6 +202,10 @@ defmodule Liripip.HabitsTest do
     assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.archive_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.restore_habit(scope, habit) end
+    {:ok, _} = Habits.archive_habit(owner, habit)
+    assert Habits.list_archived_habits(scope) == []
     assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end
     assert {:error, :not_found} = Habits.delete_completion(scope, completion.id)
 

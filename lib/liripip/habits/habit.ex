@@ -9,6 +9,8 @@ defmodule Liripip.Habits.Habit do
     field :name, :string
     field :interval_count, :integer
     field :interval_unit, Ecto.Enum, values: [:day, :week, :month, :year]
+    # Set while the habit is put away
+    field :archived_at, :utc_datetime
     # The most recent completion and what follows from it, filled in by `Liripip.Habits`
     field :last_completed_on, :date, virtual: true
     field :urgency, :any, virtual: true

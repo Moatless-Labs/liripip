@@ -31,10 +31,12 @@ defmodule Liripip.Habits do
 
   @doc """
   Lists habits with their urgency on the given day, most urgent first.
+
+  Leaves out archived habits.
   """
   def list_habits(%Scope{} = scope, today) do
     scope
-    |> habits_query()
+    |> active_query()
     |> Repo.all()
     |> Enum.map(&put_urgency(&1, today))
     |> Enum.sort_by(
@@ -43,13 +45,28 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Lists archived habits, the latest one to be archived first.
+  """
+  def list_archived_habits(%Scope{} = scope) do
+    from([habit: h] in habits_query(scope),
+      where: not is_nil(h.archived_at),
+      order_by: [desc: h.archived_at, desc: h.id]
+    )
+    |> Repo.all()
+  end
+
+  @doc """
   Gets one habit with its urgency on the given day.
 
-  Raises `Ecto.NoResultsError` if it does not exist or belongs to someone else.
+  Raises `Ecto.NoResultsError` if it does not exist, is archived, or belongs to
+  someone else.
   """
   def get_habit!(%Scope{} = scope, id, today) do
-    scope |> habits_query() |> Repo.get!(id) |> put_urgency(today)
+    scope |> active_query() |> Repo.get!(id) |> put_urgency(today)
   end
+
+  defp active_query(scope),
+    do: from([habit: h] in habits_query(scope), where: is_nil(h.archived_at))
 
   defp habits_query(scope) do
     latest =
@@ -118,18 +135,55 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Puts a habit away without losing its history.
+
+  Returns `{:error, :not_found}` if it no longer exists.
+  """
+  def archive_habit(%Scope{} = scope, %Habit{} = habit),
+    do: set_archived_at(scope, habit, DateTime.utc_now(:second))
+
+  @doc """
+  Brings back an archived habit. It is due as if it had never been away.
+
+  Returns `{:error, :not_found}` if it no longer exists.
+  """
+  def restore_habit(%Scope{} = scope, %Habit{} = habit), do: set_archived_at(scope, habit, nil)
+
+  defp set_archived_at(scope, habit, archived_at) do
+    authorize!(scope, habit)
+    query = from h in Habit, where: h.id == ^habit.id, select: h
+
+    case Repo.update_all(query, set: [archived_at: archived_at]) do
+      {1, [habit]} -> tap_ok({:ok, habit}, scope)
+      {0, []} -> {:error, :not_found}
+    end
+  end
+
+  @doc """
   Records that a habit was done, today unless `completed_on` is given.
 
-  Recording an older day than the latest one only adds to the history.
+  Recording an older day than the latest one only adds to the history. Returns
+  `{:error, :not_found}` if the habit was archived or no longer exists.
   """
   def complete_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ nil) do
     authorize!(scope, habit)
     today = today(scope)
 
-    %Completion{habit_id: habit.id}
-    |> Completion.changeset(attrs || %{completed_on: today}, today)
-    |> Ecto.Changeset.foreign_key_constraint(:habit_id)
-    |> Repo.insert()
+    Repo.transact(fn ->
+      # Locked, so that it can't be archived or deleted in the meantime
+      active? =
+        Repo.exists?(
+          from h in Habit, where: h.id == ^habit.id and is_nil(h.archived_at), lock: "FOR SHARE"
+        )
+
+      if active? do
+        %Completion{habit_id: habit.id}
+        |> Completion.changeset(attrs || %{completed_on: today}, today)
+        |> Repo.insert()
+      else
+        {:error, :not_found}
+      end
+    end)
     |> tap_ok(scope)
   end
 
