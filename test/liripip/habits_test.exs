@@ -1,0 +1,159 @@
+defmodule Liripip.HabitsTest do
+  use Liripip.DataCase, async: true
+
+  import Liripip.AccountsFixtures
+  import Liripip.HabitsFixtures
+
+  alias Liripip.Habits
+  alias Liripip.Habits.{Completion, Habit}
+
+  setup do
+    scope = user_scope_fixture()
+    %{scope: scope, today: Habits.today(scope)}
+  end
+
+  defp reload(scope, habit), do: Habits.get_habit!(scope, habit.id, Habits.today(scope))
+
+  test "today/1 is the date in the user's timezone" do
+    # These two are always 25 hours apart, so never on the same date
+    ahead = user_scope_fixture(%{user_fixture() | timezone: "Pacific/Kiritimati"})
+    behind = user_scope_fixture(%{user_fixture() | timezone: "Pacific/Pago_Pago"})
+    assert Date.after?(Habits.today(ahead), Habits.today(behind))
+  end
+
+  describe "list_habits/2" do
+    test "puts the largest share of the interval first", %{scope: scope, today: today} do
+      habit_fixture(scope, name: "fresh")
+      habit_fixture(scope, name: "overdue", days_ago: 12)
+      # More days have passed, but it is a smaller share of the interval
+      habit_fixture(scope, name: "yearly", days_ago: 40, interval_count: 1, interval_unit: :year)
+      habit_fixture(scope, name: "halfway", days_ago: 5)
+
+      assert Enum.map(Habits.list_habits(scope, today), & &1.name) ==
+               ~w(overdue halfway yearly fresh)
+    end
+
+    test "leaves out other people's habits", %{scope: scope, today: today} do
+      habit_fixture(user_scope_fixture())
+      assert Habits.list_habits(scope, today) == []
+    end
+  end
+
+  describe "create_habit/2" do
+    test "records the last time as the first completion", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 3)
+      assert habit.last_completed_on == Date.add(today, -3)
+      assert habit.urgency.days_left == 7
+    end
+
+    test "defaults to done today", %{scope: scope, today: today} do
+      attrs = %{"name" => "Call mom", "interval_count" => "3", "interval_unit" => "month"}
+      assert {:ok, habit} = Habits.create_habit(scope, attrs)
+      assert reload(scope, habit).last_completed_on == today
+    end
+
+    test "rejects bad input", %{scope: scope, today: today} do
+      assert {:error, changeset} = Habits.create_habit(scope, %{})
+      assert %{name: [_], interval_count: [_], interval_unit: [_]} = errors_on(changeset)
+
+      attrs = %{name: "x", interval_count: 1, interval_unit: :day}
+      future = Map.put(attrs, :last_completed_on, Date.add(today, 1))
+      assert {:error, changeset} = Habits.create_habit(scope, future)
+      assert %{last_completed_on: ["can't be in the future"]} = errors_on(changeset)
+
+      blank = Map.put(attrs, :last_completed_on, "")
+      assert {:error, changeset} = Habits.create_habit(scope, blank)
+      assert %{last_completed_on: ["can't be blank"]} = errors_on(changeset)
+    end
+  end
+
+  describe "complete_habit/3" do
+    test "restarts the interval without banking time", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 4)
+      assert {:ok, _} = Habits.complete_habit(scope, habit)
+      assert reload(scope, habit).urgency.due_on == Date.add(today, 10)
+    end
+
+    test "an older day only adds history", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 4)
+      older = %{"completed_on" => Date.to_iso8601(Date.add(today, -6))}
+      assert {:ok, _} = Habits.complete_habit(scope, habit, older)
+
+      assert reload(scope, habit).last_completed_on == Date.add(today, -4)
+      assert Repo.aggregate(Completion, :count) == 2
+    end
+
+    test "rejects a repeated or future day", %{scope: scope, today: today} do
+      habit = habit_fixture(scope)
+      assert {:error, changeset} = Habits.complete_habit(scope, habit)
+      assert %{completed_on: ["is already recorded"]} = errors_on(changeset)
+
+      future = %{completed_on: Date.add(today, 1)}
+      assert {:error, changeset} = Habits.complete_habit(scope, habit, future)
+      assert %{completed_on: ["can't be in the future"]} = errors_on(changeset)
+    end
+
+    test "returns an error if the habit was just deleted", %{scope: scope} do
+      habit = habit_fixture(scope, days_ago: 1)
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert {:error, %Ecto.Changeset{}} = Habits.complete_habit(scope, habit)
+    end
+  end
+
+  describe "undo_completion/2" do
+    test "goes back to the previous completion", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 4)
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      assert {:ok, _} = Habits.undo_completion(scope, completion.id)
+      assert reload(scope, habit).last_completed_on == Date.add(today, -4)
+      assert {:error, :not_found} = Habits.undo_completion(scope, completion.id)
+    end
+
+    test "keeps the only completion", %{scope: scope} do
+      habit_fixture(scope)
+      assert {:error, :only_completion} = Habits.undo_completion(scope, Repo.one!(Completion).id)
+    end
+  end
+
+  test "update_habit/3 and delete_habit/2", %{scope: scope} do
+    habit = habit_fixture(scope)
+    assert {:ok, habit} = Habits.update_habit(scope, habit, %{interval_count: 20})
+    assert reload(scope, habit).urgency.days_left == 20
+
+    assert {:ok, _} = Habits.delete_habit(scope, habit)
+    assert {:ok, _} = Habits.delete_habit(scope, habit)
+    assert Repo.aggregate(Completion, :count) == 0
+  end
+
+  test "nobody can reach someone else's habits", %{scope: scope, today: today} do
+    owner = user_scope_fixture()
+    habit = habit_fixture(owner, days_ago: 1)
+    {:ok, completion} = Habits.complete_habit(owner, habit)
+
+    assert_raise Ecto.NoResultsError, fn -> Habits.get_habit!(scope, habit.id, today) end
+    assert_raise FunctionClauseError, fn -> Habits.update_habit(scope, habit, %{name: "x"}) end
+    assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
+    assert {:error, :not_found} = Habits.undo_completion(scope, completion.id)
+
+    # Naming another owner in the attributes has no effect
+    assert {:ok, %Habit{} = mine} =
+             Habits.create_habit(scope, %{
+               name: "x",
+               interval_count: 1,
+               interval_unit: :day,
+               user_id: owner.user.id
+             })
+
+    assert mine.user_id == scope.user.id
+  end
+
+  test "changes are broadcast to that user only", %{scope: scope} do
+    Habits.subscribe(scope)
+    habit_fixture(user_scope_fixture())
+    refute_receive :habits_changed, 50
+    habit_fixture(scope)
+    assert_receive :habits_changed
+  end
+end

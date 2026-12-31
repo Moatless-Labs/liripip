@@ -1,0 +1,174 @@
+defmodule Liripip.Habits do
+  @moduledoc """
+  Habits and their completions.
+
+  Every function takes the caller's scope and only reaches that user's data.
+  All rules live here rather than in the web layer, so that other clients can
+  share them.
+  """
+
+  import Ecto.Query, warn: false
+
+  alias Liripip.Accounts.Scope
+  alias Liripip.Habits.{Completion, Habit, Urgency}
+  alias Liripip.Repo
+
+  @doc """
+  Subscribes to `:habits_changed` messages, sent when any of the user's habits
+  or completions change.
+  """
+  def subscribe(%Scope{} = scope), do: Phoenix.PubSub.subscribe(Liripip.PubSub, topic(scope))
+
+  defp topic(%Scope{user: user}), do: "user:#{user.id}:habits"
+
+  defp broadcast(scope),
+    do: Phoenix.PubSub.broadcast(Liripip.PubSub, topic(scope), :habits_changed)
+
+  @doc """
+  The current date where the user is.
+  """
+  def today(%Scope{user: user}), do: user.timezone |> DateTime.now!() |> DateTime.to_date()
+
+  @doc """
+  Lists habits with their urgency on the given day, most urgent first.
+  """
+  def list_habits(%Scope{} = scope, today) do
+    scope
+    |> habits_query()
+    |> Repo.all()
+    |> Enum.map(&put_urgency(&1, today))
+    |> Enum.sort_by(
+      &{-&1.urgency.progress, &1.urgency.days_left, String.downcase(&1.name), &1.id}
+    )
+  end
+
+  @doc """
+  Gets one habit with its urgency on the given day.
+
+  Raises `Ecto.NoResultsError` if it does not exist or belongs to someone else.
+  """
+  def get_habit!(%Scope{} = scope, id, today) do
+    scope |> habits_query() |> Repo.get!(id) |> put_urgency(today)
+  end
+
+  defp habits_query(scope) do
+    latest =
+      from c in Completion,
+        where: c.habit_id == parent_as(:habit).id,
+        select: %{completed_on: max(c.completed_on)}
+
+    from h in Habit,
+      as: :habit,
+      where: h.user_id == ^scope.user.id,
+      inner_lateral_join: c in subquery(latest),
+      on: true,
+      select_merge: %{last_completed_on: c.completed_on}
+  end
+
+  defp put_urgency(habit, today), do: %{habit | urgency: Urgency.new(habit, today)}
+
+  @doc """
+  Creates a habit along with its first completion, `last_completed_on`.
+  """
+  def create_habit(%Scope{} = scope, attrs) do
+    changeset = change_new_habit(scope, attrs)
+    last_completed_on = Ecto.Changeset.get_field(changeset, :last_completed_on)
+
+    changeset
+    |> Ecto.Changeset.put_assoc(:completions, [%Completion{completed_on: last_completed_on}])
+    |> Repo.insert()
+    |> tap_ok(scope)
+  end
+
+  @doc """
+  A changeset for the new habit form. The habit counts as done today by default.
+  """
+  def change_new_habit(%Scope{} = scope, attrs \\ %{}) do
+    today = today(scope)
+
+    Habit.create_changeset(
+      %Habit{user_id: scope.user.id, last_completed_on: today},
+      attrs,
+      today
+    )
+  end
+
+  @doc """
+  Updates the name or interval of a habit.
+  """
+  def update_habit(%Scope{} = scope, %Habit{} = habit, attrs) do
+    authorize!(scope, habit)
+    habit |> Habit.changeset(attrs) |> Repo.update() |> tap_ok(scope)
+  end
+
+  @doc """
+  A changeset for the edit habit form.
+  """
+  def change_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ %{}) do
+    authorize!(scope, habit)
+    Habit.changeset(habit, attrs)
+  end
+
+  @doc """
+  Deletes a habit and its history. Succeeds if it is already gone.
+  """
+  def delete_habit(%Scope{} = scope, %Habit{} = habit) do
+    authorize!(scope, habit)
+    habit |> Repo.delete(allow_stale: true) |> tap_ok(scope)
+  end
+
+  @doc """
+  Records that a habit was done, today unless `completed_on` is given.
+
+  Recording an older day than the latest one only adds to the history.
+  """
+  def complete_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ nil) do
+    authorize!(scope, habit)
+    today = today(scope)
+
+    %Completion{habit_id: habit.id}
+    |> Completion.changeset(attrs || %{completed_on: today}, today)
+    |> Ecto.Changeset.foreign_key_constraint(:habit_id)
+    |> Repo.insert()
+    |> tap_ok(scope)
+  end
+
+  @doc """
+  Removes a completion that was recorded by mistake.
+
+  The only completion of a habit can't be removed, since the due date would
+  have nothing to count from.
+  """
+  def undo_completion(%Scope{} = scope, completion_id) do
+    Repo.transact(fn ->
+      # Locking the habit stops two undos from each leaving the other's completion
+      habit =
+        Repo.one(
+          from h in Habit,
+            join: c in assoc(h, :completions),
+            where: h.user_id == ^scope.user.id and c.id == ^completion_id,
+            lock: fragment("FOR UPDATE OF ?", h)
+        )
+
+      cond do
+        is_nil(habit) ->
+          {:error, :not_found}
+
+        Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit.id), :count) == 1 ->
+          {:error, :only_completion}
+
+        true ->
+          Repo.delete_all(from c in Completion, where: c.id == ^completion_id)
+          {:ok, habit}
+      end
+    end)
+    |> tap_ok(scope)
+  end
+
+  defp authorize!(%Scope{user: %{id: user_id}}, %Habit{user_id: user_id}), do: :ok
+
+  defp tap_ok(result, scope) do
+    with {:ok, _} <- result, do: broadcast(scope)
+    result
+  end
+end

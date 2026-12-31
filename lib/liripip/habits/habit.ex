@@ -1,0 +1,44 @@
+defmodule Liripip.Habits.Habit do
+  @moduledoc """
+  Something to do again within an interval of the last time it was done.
+  """
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  schema "habits" do
+    field :name, :string
+    field :interval_count, :integer
+    field :interval_unit, Ecto.Enum, values: [:day, :week, :month, :year]
+    # The most recent completion and what follows from it, filled in by `Liripip.Habits`
+    field :last_completed_on, :date, virtual: true
+    field :urgency, :any, virtual: true
+
+    belongs_to :user, Liripip.Accounts.User
+    has_many :completions, Liripip.Habits.Completion
+
+    timestamps(type: :utc_datetime)
+  end
+
+  @doc false
+  def changeset(habit, attrs) do
+    habit
+    |> cast(attrs, [:name, :interval_count, :interval_unit])
+    |> update_change(:name, &(&1 && String.trim(&1)))
+    |> validate_required([:name, :interval_count, :interval_unit])
+    |> validate_length(:name, max: 100)
+    |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
+  end
+
+  @doc """
+  A changeset for a new habit, which also needs the day it was last done.
+  """
+  def create_changeset(habit, attrs, today) do
+    habit
+    |> changeset(attrs)
+    |> cast(attrs, [:last_completed_on])
+    |> validate_required([:last_completed_on])
+    |> validate_change(:last_completed_on, fn :last_completed_on, date ->
+      if Date.after?(date, today), do: [last_completed_on: "can't be in the future"], else: []
+    end)
+  end
+end
