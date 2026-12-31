@@ -90,6 +90,21 @@ defmodule LiripipWeb.UserLive.SettingsTest do
     defp change_email(lv, email),
       do: lv |> form("#email_form", %{"user" => %{"email" => email}}) |> render_submit()
 
+    test "only shows the result of the latest try", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+      email = unique_user_email()
+      for _ <- 1..3, do: change_email(lv, email)
+      assert has_element?(lv, "#flash-info")
+
+      change_email(lv, email)
+      assert has_element?(lv, "#flash-error")
+      refute has_element?(lv, "#flash-info")
+
+      change_email(lv, unique_user_email())
+      assert has_element?(lv, "#flash-info")
+      refute has_element?(lv, "#flash-error")
+    end
+
     test "says how long to wait after too many changes", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
       email = unique_user_email()

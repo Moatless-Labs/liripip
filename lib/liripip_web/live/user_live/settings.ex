@@ -157,6 +157,8 @@ defmodule LiripipWeb.UserLive.Settings do
     true = Accounts.sudo_mode?(user)
 
     url_fun = &url(~p"/users/settings/confirm-email/#{&1}")
+    # An earlier try may have ended differently
+    socket = clear_flash(socket)
 
     case Accounts.request_email_change(user, user_params, url_fun) do
       {:ok, :confirmation_sent} ->
