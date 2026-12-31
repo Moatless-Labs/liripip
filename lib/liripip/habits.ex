@@ -1,6 +1,6 @@
 defmodule Liripip.Habits do
   @moduledoc """
-  Habits and their completions.
+  Habits, their completions, and the groups they are in.
 
   Every function takes the caller's scope and only reaches that user's data.
   All rules live here rather than in the web layer, so that other clients can
@@ -10,12 +10,12 @@ defmodule Liripip.Habits do
   import Ecto.Query, warn: false
 
   alias Liripip.Accounts.{Scope, User}
-  alias Liripip.Habits.{Completion, Habit, Urgency}
+  alias Liripip.Habits.{Completion, Group, Habit, Urgency}
   alias Liripip.Repo
 
   @doc """
-  Subscribes to `:habits_changed` messages, sent when any of the user's habits
-  or completions change.
+  Subscribes to `:habits_changed` messages, sent when any of the user's habits,
+  completions or groups change.
   """
   def subscribe(%Scope{} = scope), do: Phoenix.PubSub.subscribe(Liripip.PubSub, topic(scope))
 
@@ -122,6 +122,9 @@ defmodule Liripip.Habits do
 
   @doc """
   Creates a habit along with its first completion, `last_completed_on`.
+
+  It can be put in a group with `group_id`, or in a new one with
+  `new_group_name`, which takes precedence.
   """
   def create_habit(%Scope{} = scope, attrs) do
     changeset = change_new_habit(scope, attrs)
@@ -129,9 +132,34 @@ defmodule Liripip.Habits do
 
     changeset
     |> Ecto.Changeset.put_assoc(:completions, [%Completion{completed_on: last_completed_on}])
-    |> Repo.insert()
-    |> tap_ok(scope)
+    |> save_in_group(scope, &Repo.insert/1)
   end
+
+  # Together, so that a new group doesn't stay behind if the habit can't be saved
+  defp save_in_group(changeset, scope, save) do
+    Repo.transact(fn -> changeset |> put_group(scope) |> save.() end) |> tap_ok(scope)
+  end
+
+  defp put_group(%{valid?: true, changes: %{new_group_name: name}} = changeset, scope) do
+    case insert_group(scope, %{name: name}) do
+      {:ok, group} ->
+        Ecto.Changeset.put_change(changeset, :group_id, group.id)
+
+      {:error, %{errors: errors}} ->
+        Enum.reduce(errors, changeset, fn {:name, {message, opts}}, changeset ->
+          Ecto.Changeset.add_error(changeset, :new_group_name, message, opts)
+        end)
+    end
+  end
+
+  defp put_group(%{valid?: true, changes: %{group_id: id}} = changeset, scope)
+       when not is_nil(id) do
+    if Repo.exists?(from g in Group, where: g.id == ^id and g.user_id == ^scope.user.id),
+      do: changeset,
+      else: Ecto.Changeset.add_error(changeset, :group_id, "This group was deleted.")
+  end
+
+  defp put_group(changeset, _scope), do: changeset
 
   @doc """
   A changeset for the new habit form. The habit counts as done today by default.
@@ -147,11 +175,11 @@ defmodule Liripip.Habits do
   end
 
   @doc """
-  Updates the name or interval of a habit.
+  Updates the name, interval or group of a habit. See `create_habit/2` for groups.
   """
   def update_habit(%Scope{} = scope, %Habit{} = habit, attrs) do
     authorize!(scope, habit)
-    habit |> Habit.changeset(attrs) |> Repo.update() |> tap_ok(scope)
+    habit |> Habit.changeset(attrs) |> save_in_group(scope, &Repo.update/1)
   end
 
   @doc """
@@ -308,7 +336,109 @@ defmodule Liripip.Habits do
   defp only_completion?(%Completion{habit_id: habit_id}),
     do: Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit_id), :count) == 1
 
-  defp authorize!(%Scope{user: %{id: user_id}}, %Habit{user_id: user_id}), do: :ok
+  @doc """
+  Lists the user's groups in the order they chose, with their numbers of habits.
+  """
+  def list_groups(%Scope{} = scope) do
+    from([g] in groups_query(scope),
+      left_join: h in Habit,
+      on: h.group_id == g.id,
+      group_by: g.id,
+      select_merge: %{habit_count: count(h.id), archived_count: count(h.archived_at)}
+    )
+    |> Repo.all()
+  end
+
+  defp groups_query(scope) do
+    from g in Group, where: g.user_id == ^scope.user.id, order_by: [g.position, g.id]
+  end
+
+  @doc """
+  Divides habits by group, in the order of `groups`.
+
+  Returns `{group, habits}` tuples, which keep the order of the habits. Groups
+  without any are left out. The last one is for habits without a group and has
+  `nil` as its group.
+  """
+  def divide_by_group(habits, groups) do
+    known = MapSet.new(groups, & &1.id)
+    # A group may have been added or deleted between loading the two lists
+    by_group = Enum.group_by(habits, &if(&1.group_id in known, do: &1.group_id))
+
+    for group <- groups ++ [nil], habits = by_group[group && group.id], do: {group, habits}
+  end
+
+  @doc """
+  Creates a group after the existing ones.
+  """
+  def create_group(%Scope{} = scope, attrs), do: scope |> insert_group(attrs) |> tap_ok(scope)
+
+  defp insert_group(scope, attrs) do
+    last = Repo.aggregate(from(g in Group, where: g.user_id == ^scope.user.id), :max, :position)
+
+    %Group{user_id: scope.user.id, position: (last || 0) + 1}
+    |> Group.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  @doc """
+  A changeset for the forms that add or rename a group.
+  """
+  def change_group(%Scope{} = scope, %Group{} = group, attrs \\ %{}) do
+    authorize!(scope, group)
+    Group.changeset(group, attrs)
+  end
+
+  @doc """
+  Renames a group.
+  """
+  def rename_group(%Scope{} = scope, %Group{} = group, attrs) do
+    authorize!(scope, group)
+
+    group
+    |> Group.changeset(attrs)
+    |> Repo.update(stale_error_field: :name, stale_error_message: "This group was deleted.")
+    |> tap_ok(scope)
+  end
+
+  @doc """
+  Deletes a group. Its habits stay, without a group. Succeeds if it is already
+  gone.
+  """
+  def delete_group(%Scope{} = scope, %Group{} = group) do
+    authorize!(scope, group)
+    group |> Repo.delete(allow_stale: true) |> tap_ok(scope)
+  end
+
+  @doc """
+  Moves a group one place `:up` or `:down`, unless it is at that end already.
+
+  Returns its new place, counting from 1, or `{:error, :not_found}` if it no
+  longer exists.
+  """
+  def move_group(%Scope{} = scope, %Group{} = group, direction) when direction in [:up, :down] do
+    authorize!(scope, group)
+
+    Repo.transact(fn ->
+      # Locked, so that two moves at the same time don't mix
+      ids = Repo.all(from g in groups_query(scope), select: g.id, lock: "FOR NO KEY UPDATE")
+
+      if index = Enum.find_index(ids, &(&1 == group.id)) do
+        new_index =
+          if direction == :up, do: max(index - 1, 0), else: min(index + 1, length(ids) - 1)
+
+        for {id, position} <- ids |> Enum.slide(index, new_index) |> Enum.with_index(1),
+            do: Repo.update_all(from(g in Group, where: g.id == ^id), set: [position: position])
+
+        {:ok, new_index + 1}
+      else
+        {:error, :not_found}
+      end
+    end)
+    |> tap_ok(scope)
+  end
+
+  defp authorize!(%Scope{user: %{id: user_id}}, %{user_id: user_id}), do: :ok
 
   defp tap_ok(result, scope) do
     with {:ok, _} <- result, do: broadcast(scope)
