@@ -244,10 +244,7 @@ defmodule Liripip.Accounts do
   """
   def request_email_change(%User{} = user, attrs, update_email_url_fun) do
     # Like at signup, mistakes don't count, but asking whether an email is taken does
-    with {:ok, _} <-
-           user
-           |> change_user_email(attrs, validate_unique: false)
-           |> Ecto.Changeset.apply_action(:update),
+    with {:ok, _} <- user |> check_new_email(attrs) |> Ecto.Changeset.apply_action(:update),
          :ok <- RateLimit.attempt({:email_change_account, user.id}, @email_changes_per_account) do
       if mail_enabled?(),
         do: send_email_change(user, attrs, update_email_url_fun),
@@ -257,6 +254,15 @@ defmodule Liripip.Accounts do
             do: {:ok, :changed}
           )
     end
+  end
+
+  # Finds the mistakes that say nothing about other accounts
+  defp check_new_email(user, attrs) do
+    changeset = change_user_email(user, attrs, validate_unique: false)
+
+    if Ecto.Changeset.changed?(changeset, :email),
+      do: changeset,
+      else: change_user_email(user, attrs)
   end
 
   defp send_email_change(user, attrs, update_email_url_fun) do

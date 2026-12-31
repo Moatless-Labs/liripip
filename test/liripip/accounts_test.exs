@@ -335,7 +335,12 @@ defmodule Liripip.AccountsTest do
     test "refuses an account after 10 changes, not counting mistakes" do
       user = user_fixture()
       taken = user_fixture().email
-      for _ <- 1..11, do: assert({:error, %Ecto.Changeset{}} = change_email(user, "oops"))
+
+      for _ <- 1..11 do
+        assert {:error, %Ecto.Changeset{}} = change_email(user, "oops")
+        assert {:error, changeset} = change_email(user, user.email)
+        assert %{email: ["did not change"]} = errors_on(changeset)
+      end
 
       for _ <- 1..10 do
         assert {:error, changeset} = change_email(user, taken)
