@@ -28,26 +28,27 @@ defmodule LiripipWeb.UserLive.RegistrationTest do
       result =
         lv
         |> element("#registration_form")
-        |> render_change(user: %{"email" => "with spaces"})
+        |> render_change(user: %{"email" => "with spaces", "password" => "short"})
 
       assert result =~ "Register"
       assert result =~ "must have the @ sign and no spaces"
+      assert result =~ "should be at least 12 character"
     end
   end
 
   describe "register user" do
-    test "creates account but does not log in", %{conn: conn} do
+    test "creates the account and logs in", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register")
 
       email = unique_user_email()
       form = form(lv, "#registration_form", user: valid_user_attributes(email: email))
+      render_submit(form)
+      conn = follow_trigger_action(form, conn)
 
-      {:ok, _lv, html} =
-        render_submit(form)
-        |> follow_redirect(conn, ~p"/users/log-in")
-
-      assert html =~
-               ~r/An email was sent to .*, please access it to confirm your account/
+      assert redirected_to(conn) == ~p"/"
+      assert get_session(conn, :user_token)
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Welcome to Liripip!"
+      assert html_response(get(conn, ~p"/"), 200) =~ email
     end
 
     test "renders errors for duplicated email", %{conn: conn} do
@@ -58,7 +59,7 @@ defmodule LiripipWeb.UserLive.RegistrationTest do
       result =
         lv
         |> form("#registration_form",
-          user: %{"email" => user.email}
+          user: valid_user_attributes(email: user.email)
         )
         |> render_submit()
 
