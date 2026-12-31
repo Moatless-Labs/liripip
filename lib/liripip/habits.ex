@@ -413,6 +413,28 @@ defmodule Liripip.Habits do
     do: do_delete_completion(scope, completion_id, false)
 
   @doc """
+  Like `delete_completion/2`, for a day of a habit. Succeeds if nothing was
+  recorded on that day.
+  """
+  def delete_completion_on(%Scope{} = scope, %Habit{} = habit, date) do
+    authorize!(scope, habit)
+
+    with %Completion{id: id} <- Repo.get_by(Completion, habit_id: habit.id, completed_on: date),
+         {:error, reason} when reason != :not_found <- delete_completion(scope, id) do
+      {:error, reason}
+    else
+      _ -> :ok
+    end
+  end
+
+  @doc """
+  Whether completing a habit failed only because that day is already recorded.
+  """
+  def already_recorded?(%Ecto.Changeset{errors: errors}) do
+    match?([completed_on: {_, [{:constraint, :unique} | _]}], errors)
+  end
+
+  @doc """
   Takes back a completion that was just recorded, also if the habit was archived
   in the meantime.
   """

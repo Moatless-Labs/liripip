@@ -30,6 +30,9 @@ defmodule LiripipWeb.API.FallbackController do
   def call(conn, {:error, :archived}),
     do: respond(conn, :conflict, "This habit is archived. Restore it first.")
 
+  def call(conn, {:error, :only_completion}),
+    do: respond(conn, :conflict, "The only completion of a habit can't be removed.")
+
   def call(conn, {:error, :not_found}), do: respond(conn, :not_found, "Not Found")
 
   defp respond(conn, status, detail),

@@ -35,6 +35,8 @@ defmodule LiripipWeb.Router do
       resources "/habits", HabitController, except: [:new, :edit]
       post "/habits/:id/archive", HabitController, :archive
       post "/habits/:id/restore", HabitController, :restore
+      post "/habits/:id/completions", CompletionController, :create
+      delete "/habits/:id/completions/:date", CompletionController, :delete
       put "/sort", HabitController, :sort
       get "/groups", GroupController, :index
     end
