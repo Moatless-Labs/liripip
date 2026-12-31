@@ -53,11 +53,22 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
 If requests pass through more than one proxy, such as a CDN and then nginx,
-set it to how many there are. Leave it at `0` when there is none: visitors
-could otherwise make up an address and avoid the limits.
+set it to how many there are. Each proxy after the first must then **add** to
+the header. The nginx line above does. Caddy and Traefik replace it unless they
+trust the proxy before them: set `trusted_proxies` in Caddy, or
+`forwardedHeaders.trustedIPs` in Traefik, to that proxy's addresses.
 
-To upgrade, run `git pull` and the last command again. The database is in the
-`db` volume; back it up with:
+Leave the setting at `0` when there is no proxy: visitors could otherwise make
+up an address and avoid the limits. Liripip logs a warning when the setting
+doesn't match what it receives.
+
+#### Upgrading
+
+Run `git pull` and `docker compose up -d --build`. If your `.env` is from before
+`LIRIPIP_TRUSTED_PROXIES` existed and you use a reverse proxy, add it as
+described above.
+
+The database is in the `db` volume; back it up with:
 
 ```sh
 docker compose exec db pg_dump -U liripip liripip > backup.sql
