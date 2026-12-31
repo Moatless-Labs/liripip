@@ -64,6 +64,11 @@ defmodule LiripipWeb.Layouts do
       </nav>
     </header>
 
+    <.confirm_email_banner
+      :if={@current_scope && Liripip.Accounts.confirmation_needed?(@current_scope.user)}
+      user={@current_scope.user}
+    />
+
     <main class="px-4 pt-4 pb-24 sm:px-8">
       <div class={[!@wide && "mx-auto max-w-xl space-y-4 pt-8"]}>
         {render_slot(@inner_block)}
@@ -71,6 +76,27 @@ defmodule LiripipWeb.Layouts do
     </main>
 
     <.flash_group flash={@flash} />
+    """
+  end
+
+  # Accounts from before confirmation existed were never sent a link, so this
+  # doesn't claim that there is one. Sending is a normal request because this is
+  # on every page, and not all of them could handle an event.
+  defp confirm_email_banner(assigns) do
+    ~H"""
+    <aside
+      id="confirm-email"
+      class="mx-4 rounded-field bg-base-100 px-4 py-2 sm:mx-8"
+      aria-label="Email confirmation"
+    >
+      Confirm your email address, <strong class="wrap-anywhere">{@user.email}</strong>.
+      No link in your inbox? <.link
+        href={~p"/users/confirm-email"}
+        method="post"
+        class="font-bold underline"
+        phx-no-format
+      >Send a new one</.link> or <.link href={~p"/users/settings"} class="underline">change the address</.link>.
+    </aside>
     """
   end
 

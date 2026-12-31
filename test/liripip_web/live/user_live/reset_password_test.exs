@@ -164,6 +164,19 @@ defmodule LiripipWeb.UserLive.ResetPasswordTest do
       refute has_element?(lv, "#forgot_password_form")
     end
 
+    test "nobody is asked to confirm their address", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      attrs = valid_user_attributes()
+      form = form(lv, "#registration_form", user: attrs)
+      render_submit(form)
+      conn = follow_trigger_action(form, conn)
+
+      {:ok, lv, _html} = live(recycle(conn), ~p"/")
+      refute has_element?(lv, "#confirm-email")
+      refute_receive {:email, _}, 100
+      assert %{confirmed_at: nil} = Accounts.get_user_by_email(attrs.email)
+    end
+
     test "changes the account email straight away", %{conn: conn, user: user} do
       conn = log_in_user(conn, user)
       {:ok, lv, _html} = live(conn, ~p"/users/settings")

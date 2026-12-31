@@ -38,6 +38,23 @@ defmodule Liripip.Accounts.UserNotifier do
   end
 
   @doc """
+  Deliver a link that shows the address belongs to the user.
+  """
+  def deliver_confirmation_instructions(user, url) do
+    deliver(user.email, "Confirm your email address for Liripip", """
+    Hi #{user.email},
+
+    Please confirm that this is your email address by visiting the URL below.
+    It works for seven days.
+
+    #{url}
+
+    If you didn't create an account with Liripip, ignore this email and don't
+    open the link.
+    """)
+  end
+
+  @doc """
   Deliver instructions to choose a new password.
   """
   def deliver_reset_password_instructions(user, url) do

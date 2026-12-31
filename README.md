@@ -96,6 +96,7 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | Password resets asked for by one visitor | 20 in an hour |
 | Email changes by one account | 10 in an hour |
 | Email change messages to one address | 3 in an hour |
+| Confirmation messages to one address | 3 in an hour |
 
 The time runs from the first attempt. After too many, people are told how long
 is left.
@@ -117,7 +118,7 @@ copies running side by side would each count on their own.
 | `LIRIPIP_PORT` | `4000` | The port on this machine |
 | `LIRIPIP_SIGNUP_ENABLED` | `true` | Whether anyone can create an account |
 | `LIRIPIP_TRUSTED_PROXIES` | `0` | How many [reverse proxies](#behind-a-reverse-proxy) are in front |
-| `SMTP_HOST` | none | Turns on password resets by email |
+| `SMTP_HOST` | none | Turns on password resets by email, and asks people to confirm their address |
 | `SMTP_PORT` | `587` | |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | |
 | `SMTP_SSL` | `false` | `true` for servers that use TLS from the start, usually on port 465 |

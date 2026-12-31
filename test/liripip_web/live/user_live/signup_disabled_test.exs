@@ -43,7 +43,7 @@ defmodule LiripipWeb.UserLive.SignupDisabledTest do
     disable_signup()
 
     assert {:error, :signup_disabled} =
-             Accounts.register_user(valid_user_attributes(), nil, :visitor)
+             Accounts.register_user(valid_user_attributes(), nil, :visitor, & &1)
 
     assert {:ok, _user} = Accounts.create_user(valid_user_attributes())
   end

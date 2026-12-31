@@ -19,6 +19,7 @@ defmodule Liripip.Accounts do
   @password_resets_per_visitor {20, :timer.hours(1)}
   @email_changes_per_account {10, :timer.hours(1)}
   @email_changes_per_email {3, :timer.hours(1)}
+  @confirmations_per_email {3, :timer.hours(1)}
 
   ## Database getters
 
@@ -119,16 +120,18 @@ defmodule Liripip.Accounts do
   `visitor` is any term that identifies where the signup comes from, for
   limiting how many there can be.
 
+  If mail is on, the user is sent a link to confirm their email.
+
   ## Examples
 
-      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor)
+      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor, confirm_url_fun)
       {:ok, %User{}}
 
-      iex> register_user(%{field: bad_value}, nil, visitor)
+      iex> register_user(%{field: bad_value}, nil, visitor, confirm_url_fun)
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs, timezone, visitor) do
+  def register_user(attrs, timezone, visitor, confirm_url_fun) do
     # Correcting mistakes in the form doesn't use up attempts, so it must not
     # tell whether the email is taken either.
     with true <- signup_enabled?() || {:error, :signup_disabled},
@@ -138,8 +141,78 @@ defmodule Liripip.Accounts do
          {:ok, user} <- attrs |> new_user_changeset(timezone) |> Repo.insert() do
       # Trying to log in before having an account shouldn't keep the owner out
       RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
+      send_first_confirmation(user, confirm_url_fun)
       {:ok, user}
     end
+  end
+
+  # In the background, so that a slow or broken mail server doesn't get in the
+  # way of signing up. The banner offers to send another one.
+  defp send_first_confirmation(user, confirm_url_fun) do
+    if confirmation_needed?(user) do
+      key = {:confirmation_email, email_key(user.email)}
+      deliver = prepare_confirmation(user, confirm_url_fun)
+
+      Task.Supervisor.start_child(Liripip.TaskSupervisor, fn ->
+        send_limited(key, @confirmations_per_email, deliver)
+      end)
+    end
+  end
+
+  @doc """
+  Whether the user should be asked to confirm their email.
+  """
+  def confirmation_needed?(%User{confirmed_at: confirmed_at}),
+    do: is_nil(confirmed_at) and mail_enabled?()
+
+  @doc ~S"""
+  Emails another link for confirming the user's email.
+
+  ## Examples
+
+      iex> request_confirmation(user, &url(~p"/users/confirm-email/#{&1}"))
+      :ok
+
+      iex> request_confirmation(confirmed_user, &url(~p"/users/confirm-email/#{&1}"))
+      {:error, :not_needed}
+
+  """
+  def request_confirmation(%User{} = user, confirm_url_fun) do
+    if confirmation_needed?(user) do
+      key = {:confirmation_email, email_key(user.email)}
+
+      # Prepared inside, so that refused requests don't store tokens
+      send_limited(key, @confirmations_per_email, fn ->
+        prepare_confirmation(user, confirm_url_fun).()
+      end)
+    else
+      {:error, :not_needed}
+    end
+  end
+
+  # Stores the token and returns a function that sends it, which doesn't need
+  # the database and can run in the background
+  defp prepare_confirmation(user, confirm_url_fun) do
+    {encoded_token, user_token} = UserToken.build_email_token(user, "confirm")
+    Repo.insert!(user_token)
+    url = confirm_url_fun.(encoded_token)
+    fn -> UserNotifier.deliver_confirmation_instructions(user, url) end
+  end
+
+  @doc """
+  Confirms the email that the token was sent to, and uses up the token.
+  """
+  def confirm_user(token) do
+    Repo.transact(fn ->
+      with {:ok, query} <- UserToken.verify_confirm_token_query(token),
+           %User{} = user <- Repo.one(query),
+           {:ok, user} <- user |> User.confirm_changeset() |> Repo.update() do
+        Repo.delete_all(from UserToken, where: [user_id: ^user.id, context: "confirm"])
+        {:ok, user}
+      else
+        _ -> {:error, :invalid_token}
+      end
+    end)
   end
 
   @doc """

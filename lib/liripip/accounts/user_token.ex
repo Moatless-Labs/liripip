@@ -7,6 +7,7 @@ defmodule Liripip.Accounts.UserToken do
   @rand_size 32
 
   @change_email_validity_in_days 7
+  @confirm_validity_in_days 7
 
   # Keep this short: whoever can read the email can take over the account.
   @reset_password_validity_in_minutes 60
@@ -128,15 +129,24 @@ defmodule Liripip.Accounts.UserToken do
   The token must match its hashed counterpart, be recent, and have been sent to
   the address the user still has.
   """
-  def verify_reset_password_token_query(token) do
+  def verify_reset_password_token_query(token),
+    do: verify_user_token_query(token, "reset_password", @reset_password_validity_in_minutes)
+
+  @doc """
+  Like `verify_reset_password_token_query/1`, for tokens that confirm an email.
+  """
+  def verify_confirm_token_query(token),
+    do: verify_user_token_query(token, "confirm", @confirm_validity_in_days * 24 * 60)
+
+  defp verify_user_token_query(token, context, validity_in_minutes) do
     case Base.url_decode64(token, padding: false) do
       {:ok, decoded_token} ->
         hashed_token = :crypto.hash(@hash_algorithm, decoded_token)
 
         query =
-          from token in by_token_and_context_query(hashed_token, "reset_password"),
+          from token in by_token_and_context_query(hashed_token, context),
             join: user in assoc(token, :user),
-            where: token.inserted_at > ago(@reset_password_validity_in_minutes, "minute"),
+            where: token.inserted_at > ago(^validity_in_minutes, "minute"),
             where: token.sent_to == user.email,
             select: user
 
