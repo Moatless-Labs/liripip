@@ -102,7 +102,7 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | Email change messages to one address | 3 in an hour |
 | Confirmation messages to one address | 3 in an hour |
 
-The time runs from the first attempt. After too many, people are told how long
+Logins include those of apps. The time runs from the first attempt. After too many, people are told how long
 is left.
 
 A visitor is one IPv4 address, or one IPv6 `/64` network. Logging in or
@@ -128,6 +128,12 @@ copies running side by side would each count on their own.
 | `SMTP_SSL` | `false` | `true` for servers that use TLS from the start, usually on port 465 |
 | `SMTP_STARTTLS` | `true` | `false` sends mail unencrypted; only for a server on your own network |
 | `MAIL_FROM` | `liripip@localhost` | The sender's address |
+
+## Apps
+
+Apps can use the [API](docs/api.md) of any Liripip server. They log in with your
+email and password, and get a token of their own that you can revoke in your
+settings.
 
 ## Development
 

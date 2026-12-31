@@ -1,0 +1,223 @@
+# API
+
+For apps that work with the habits of one person, such as those for phones.
+Every Liripip server has it, under `/api/v1`.
+
+Version 1 only gets additions, such as new fields and endpoints. Ignore fields
+you don't know. Anything that would break an app gets a new version.
+
+Send these headers with each request. `Accept` makes sure that all errors are
+JSON too, and `Content-Type` is only needed when there is a body.
+
+```
+Accept: application/json
+Content-Type: application/json
+Authorization: Bearer <token>
+```
+
+Use HTTPS. The password and the token would otherwise be readable on the way.
+
+## Endpoints
+
+| Request | What it does |
+| --- | --- |
+| [`GET /api/v1`](#check-a-server) | Tells what the server is. Needs no token |
+| [`POST /api/v1/tokens`](#log-in) | Logs in. Needs no token |
+| [`DELETE /api/v1/tokens/current`](#log-out) | Logs out |
+| [`GET /api/v1/habits`](#list-habits) | Lists habits |
+| [`POST /api/v1/habits`](#create-a-habit) | Creates a habit |
+| [`GET /api/v1/habits/:id`](#habits) | Gets one habit |
+| [`PATCH /api/v1/habits/:id`](#change-a-habit) | Changes a habit. `PUT` does the same |
+| [`DELETE /api/v1/habits/:id`](#delete-a-habit) | Deletes a habit and its history |
+| [`POST /api/v1/habits/:id/archive`](#archive-and-restore) | Archives a habit |
+| [`POST /api/v1/habits/:id/restore`](#archive-and-restore) | Restores an archived habit |
+| [`POST /api/v1/habits/:id/completions`](#mark-as-done) | Marks a habit as done |
+| [`DELETE /api/v1/habits/:id/completions/:date`](#undo) | Takes back that it was done on a day |
+| [`PUT /api/v1/sort`](#change-the-order) | Changes the order of habits |
+| [`GET /api/v1/groups`](#list-groups) | Lists groups |
+
+Creating an account, resetting a password, managing groups and statistics are
+only on the website for now.
+
+## Check a server
+
+`GET /api/v1` shows whether an address leads to a Liripip server, before anyone
+enters a password.
+
+```json
+{"data": {"name": "Liripip", "version": "0.1.0"}}
+```
+
+A server without version 1 of the API answers with a 404.
+
+## Log in
+
+`POST /api/v1/tokens`
+
+```json
+{"email": "me@example.com", "password": "…", "device_name": "My phone"}
+```
+
+Answers `201` with a token. It is only shown this once, so keep it in the secure
+storage of the device.
+
+```json
+{"data": {"token": "hUq0…"}}
+```
+
+People see the `device_name`, of up to 100 characters, in their settings. They
+can log out the device there.
+
+A token stops working after 90 days without use, when it is revoked, and when
+the password changes. Requests then get a `401`, and the app has to ask for the
+password again. A wrong email or password is a `401` too.
+
+Logins are limited together with those on the website, see
+[Limits on repeated attempts](../README.md#limits-on-repeated-attempts). After
+too many the answer is `429`, and its `Retry-After` header has the seconds to
+wait.
+
+## Log out
+
+`DELETE /api/v1/tokens/current` revokes the token it is sent with, and answers
+`204`.
+
+## Habits
+
+`GET /api/v1/habits/42` gets one habit, archived or not:
+
+```json
+{
+  "data": {
+    "id": 42,
+    "name": "Clean the oven",
+    "interval_count": 3,
+    "interval_unit": "month",
+    "group_id": null,
+    "archived_at": null,
+    "last_done_on": "2026-12-30",
+    "due_on": "2027-03-30",
+    "days_left": 90,
+    "progress": 0.0,
+    "color": "#217541"
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `interval_unit` | `day`, `week`, `month` or `year` |
+| `group_id` | One of the [groups](#list-groups), or `null` |
+| `archived_at` | When it was archived, in UTC, or `null` |
+| `days_left` | Days until it is due. Negative when it is late |
+| `progress` | `0` when just done, `1` when due, and more when late |
+| `color` | The color of its tile on the website |
+
+Days follow the timezone in the person's settings on the website, which may
+differ from that of the device. The last three fields change at midnight there,
+so load habits again on a new day.
+
+### List habits
+
+`GET /api/v1/habits` lists active habits in the order the person chose. It isn't
+divided by group.
+
+```json
+{"data": […], "today": "2026-12-30", "sort": "urgency"}
+```
+
+`GET /api/v1/habits?archived=true` lists archived ones instead, the latest first.
+
+### Create a habit
+
+`POST /api/v1/habits`
+
+```json
+{"name": "Clean the oven", "interval_count": 3, "interval_unit": "month", "last_done_on": "2026-12-01"}
+```
+
+`last_done_on` is optional and is today without it. `group_id` is optional too.
+Answers `201` with the habit.
+
+Unlike other requests, repeating this one creates a second habit. If no answer
+arrives, list the habits before trying again.
+
+### Change a habit
+
+`PATCH /api/v1/habits/42` changes the fields that are sent: `name`,
+`interval_count`, `interval_unit` or `group_id`. Others are ignored. Answers with
+the habit.
+
+### Delete a habit
+
+`DELETE /api/v1/habits/42` answers `204`. This can't be undone.
+
+### Archive and restore
+
+`POST /api/v1/habits/42/archive` and `POST /api/v1/habits/42/restore` answer with
+the habit. An archived habit keeps its history, but can't be changed or marked
+as done until it is restored.
+
+### Change the order
+
+`PUT /api/v1/sort` with one of `urgency`, `due_date`, `name` or `last_done`. This
+also changes it on the website.
+
+```json
+{"sort": "due_date"}
+```
+
+## Mark as done
+
+`POST /api/v1/habits/42/completions`
+
+```json
+{"done_on": "2026-12-30"}
+```
+
+Answers `201` with the habit and its new due date.
+
+**This is safe to repeat.** If that day is already recorded nothing changes, and
+the answer is `200`. Only offer to undo it after a `201`.
+
+Without `done_on` it is done today. Send the day if you may repeat the request,
+because "today" is another day after midnight.
+
+## Undo
+
+`DELETE /api/v1/habits/42/completions/2026-12-30` answers `200` with the habit.
+This is safe to repeat as well, and does nothing if that day isn't recorded.
+
+A habit always keeps at least one completion. Removing the only one is a `409`.
+
+## List groups
+
+`GET /api/v1/groups` lists the groups in the person's order, including those
+without habits.
+
+```json
+{"data": [{"id": 7, "name": "Kitchen"}]}
+```
+
+## Errors
+
+| Status | Meaning |
+| --- | --- |
+| `400` | The request can't be read, for example because it isn't valid JSON |
+| `401` | The token is missing or doesn't work anymore, or the login is wrong |
+| `404` | It doesn't exist, or belongs to someone else |
+| `409` | The habit is archived, or it is its only completion |
+| `422` | Some fields are wrong |
+| `429` | Too many logins |
+
+A `422` has a list of messages for each wrong field:
+
+```json
+{"errors": {"done_on": ["can't be in the future"]}}
+```
+
+The others have one message, in English:
+
+```json
+{"errors": {"detail": "Not Found"}}
+```
