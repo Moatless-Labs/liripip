@@ -1,0 +1,240 @@
+defmodule LiripipWeb.HabitLive.Components do
+  @moduledoc """
+  The parts of the habits page.
+  """
+  use LiripipWeb, :html
+
+  alias LiripipWeb.HabitLive.{Format, TileColor}
+
+  @doc """
+  A tile together with its details, which float next to it.
+
+  Hovering previews the details without letting them catch the pointer, so
+  they never get in the way of reaching another tile. Clicking pins them open.
+  """
+  attr :habit, Liripip.Habits.Habit, required: true
+  attr :pinned, :boolean, required: true
+  attr :completion_form, :any, required: true, doc: "the form for another day, when pinned"
+  attr :today, Date, required: true
+
+  def tile_slot(assigns) do
+    ~H"""
+    <li
+      id={"habit-#{@habit.id}"}
+      data-habit-id={@habit.id}
+      class={["tile-slot", @pinned && "is-pinned"]}
+      phx-hook=".TileSlot"
+      phx-click-away={@pinned && JS.push("unpin", value: %{id: @habit.id})}
+    >
+      <.tile
+        habit={@habit}
+        id={"tile-#{@habit.id}"}
+        phx-click={JS.push("pin", value: %{id: @habit.id})}
+        aria-expanded={to_string(@pinned)}
+        aria-controls={"details-#{@habit.id}"}
+      />
+      <div
+        id={"details-#{@habit.id}"}
+        class="tile-details"
+        role="group"
+        aria-label={"Details of #{@habit.name}"}
+        phx-window-keydown={
+          @pinned &&
+            JS.push("unpin", value: %{id: @habit.id}) |> JS.focus(to: "#tile-#{@habit.id}")
+        }
+        phx-key="Escape"
+      >
+        <.details habit={@habit} />
+        <p :if={!@pinned} class="mt-2">Double-click to mark as done today.</p>
+        <div :if={@pinned} class="mt-3">
+          <.button phx-click={JS.push("complete", value: %{id: @habit.id})} variant="primary">
+            Done today
+          </.button>
+          <.form
+            for={@completion_form}
+            id="completion-form"
+            phx-submit="backdate"
+            class="mt-3 grid grid-cols-[1fr_auto] items-start gap-x-2"
+          >
+            <label for="completed-on" class="col-span-2">Or done on another day</label>
+            <.input
+              field={@completion_form[:completed_on]}
+              id="completed-on"
+              type="date"
+              max={@today}
+              required
+            />
+            <.button class="btn mt-1">Record</.button>
+          </.form>
+          <div class="mt-2 flex gap-5">
+            <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
+            <button
+              type="button"
+              class="cursor-pointer text-error underline"
+              phx-click={JS.push("delete", value: %{id: @habit.id})}
+              data-confirm={"Delete \u201C#{@habit.name}\u201D and its history? This can't be undone."}
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".TileSlot">
+        export default {
+          mounted() {
+            this.details = this.el.querySelector(".tile-details")
+            this.place = () => this.placeDetails()
+            this.el.addEventListener("mouseenter", this.place)
+            this.el.addEventListener("focusin", this.place)
+            this.place()
+
+            // LiveView has no binding for double clicks. The two clicks also
+            // pin the tile, which completing it undoes.
+            this.el.querySelector(".tile").addEventListener("dblclick", () => {
+              this.pushEvent("complete", {id: Number(this.el.dataset.habitId)})
+            })
+          },
+          // The server doesn't know these attributes and removes them on updates
+          updated() {
+            this.place()
+          },
+          // Open towards the side of the window that has room
+          placeDetails() {
+            const tile = this.el.getBoundingClientRect()
+            const {offsetWidth: width, offsetHeight: height} = this.details
+            const noRoomBelow = tile.bottom + height + 8 > window.innerHeight
+            this.el.toggleAttribute("data-open-left", tile.left + width > window.innerWidth)
+            this.el.toggleAttribute("data-open-up", noRoomBelow && tile.top > height + 8)
+          },
+        }
+      </script>
+    </li>
+    """
+  end
+
+  attr :habit, Liripip.Habits.Habit, required: true
+
+  defp details(assigns) do
+    ~H"""
+    <p class="text-xl font-bold leading-tight wrap-anywhere">{@habit.name}</p>
+    <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4">
+      <dt>Repeat</dt>
+      <dd>{Format.interval(@habit)}</dd>
+      <dt>Last done</dt>
+      <dd>
+        {Format.date(@habit.last_completed_on)} ({Format.days_ago(@habit.urgency.days_since)})
+      </dd>
+      <dt>Due</dt>
+      <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
+    </dl>
+    """
+  end
+
+  @doc """
+  A habit as a colored tile. The tail along the bottom grows with the time
+  since the habit was last done, so urgency never depends on color alone.
+  """
+  attr :habit, Liripip.Habits.Habit, required: true
+  attr :rest, :global
+
+  def tile(assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="tile"
+      style={"--tile-color: #{TileColor.css(@habit.urgency.progress)}; --tail: #{TileColor.percent(@habit.urgency.progress)}%"}
+      {@rest}
+    >
+      <span class="tile-name">{@habit.name}</span>
+      <span class="tile-time">{Format.time_left(@habit.urgency)}</span>
+      <span class="tile-tail" aria-hidden="true"></span>
+    </button>
+    """
+  end
+
+  @doc """
+  Says what was just recorded and offers to take it back.
+  """
+  attr :undo, :map, default: nil
+
+  def undo_toast(assigns) do
+    ~H"""
+    <div class="undo-toast" role="status">
+      <div :if={@undo} id="undo">
+        <span>{@undo.message}</span>
+        <button type="button" phx-click="undo">Undo</button>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  The fields shared by the forms for new and existing habits.
+  """
+  attr :form, Phoenix.HTML.Form, required: true
+
+  def habit_fields(assigns) do
+    ~H"""
+    <.input
+      field={@form[:name]}
+      label="What do you want to keep up with?"
+      placeholder="Call mom"
+      autocomplete="off"
+      maxlength="100"
+      required
+      phx-mounted={JS.focus()}
+    />
+    <fieldset>
+      <legend class="label">How often, at least?</legend>
+      <div class="grid grid-cols-[6rem_1fr] gap-2">
+        <.input
+          field={@form[:interval_count]}
+          type="number"
+          min="1"
+          max="999"
+          aria-label="Number"
+          required
+        />
+        <.input
+          field={@form[:interval_unit]}
+          type="select"
+          options={[Days: "day", Weeks: "week", Months: "month", Years: "year"]}
+          aria-label="Unit"
+        />
+      </div>
+    </fieldset>
+    """
+  end
+
+  @doc """
+  A dialog over the page. Escape, the close button and clicking outside all
+  go to `close`.
+  """
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :close, :string, required: true
+  slot :inner_block, required: true
+
+  def dialog(assigns) do
+    ~H"""
+    <div class="dialog-backdrop" phx-window-keydown={JS.patch(@close)} phx-key="Escape">
+      <.focus_wrap
+        id={@id}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={"#{@id}-title"}
+        class="dialog"
+        phx-click-away={JS.patch(@close)}
+      >
+        <div class="mb-4 flex items-start justify-between gap-4">
+          <h2 id={"#{@id}-title"} class="text-2xl font-bold">{@title}</h2>
+          <.link patch={@close} aria-label="Close" class="order-last p-1">
+            <.icon name="hero-x-mark" class="size-6" />
+          </.link>
+        </div>
+        {render_slot(@inner_block)}
+      </.focus_wrap>
+    </div>
+    """
+  end
+end

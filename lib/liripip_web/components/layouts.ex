@@ -31,39 +31,41 @@ defmodule LiripipWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
+  attr :wide, :boolean, default: false, doc: "use the full width instead of a text column"
+
   slot :inner_block, required: true
+  slot :actions, doc: "page actions, shown in the header"
 
   def app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
-        <a href="/" class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
-          <span class="text-sm font-semibold">v{Application.spec(:phoenix, :vsn)}</span>
-        </a>
-      </div>
-      <div class="flex-none">
-        <ul class="flex flex-column px-1 space-x-4 items-center">
-          <li>
-            <a href="https://phoenixframework.org/" class="btn btn-ghost">Website</a>
-          </li>
-          <li>
-            <a href="https://github.com/phoenixframework/phoenix" class="btn btn-ghost">GitHub</a>
-          </li>
-          <li>
-            <.theme_toggle />
-          </li>
-          <li>
-            <a href="https://hexdocs.pm/phoenix/overview.html" class="btn btn-primary">
-              Get Started <span aria-hidden="true">&rarr;</span>
-            </a>
-          </li>
-        </ul>
-      </div>
+    <header class="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-8">
+      <a href={~p"/"} class="mr-auto flex items-center gap-2">
+        <img src={~p"/images/logo.svg"} width="36" height="36" alt="" />
+        <span class="font-wordmark text-3xl leading-none">Liripip</span>
+      </a>
+      {render_slot(@actions)}
+      <nav aria-label="Account" class="flex items-center gap-5 text-base">
+        <%= if @current_scope do %>
+          <.link href={~p"/users/settings"} class="hover:underline" title={@current_scope.user.email}>
+            Settings
+          </.link>
+          <.link href={~p"/users/log-out"} method="delete" class="hover:underline">Log out</.link>
+        <% else %>
+          <.link navigate={~p"/users/log-in"} class="hover:underline">Log in</.link>
+          <.link
+            :if={Liripip.Accounts.signup_enabled?()}
+            navigate={~p"/users/register"}
+            class="hover:underline"
+          >
+            Sign up
+          </.link>
+        <% end %>
+        <.theme_toggle />
+      </nav>
     </header>
 
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
+    <main class="px-4 pt-4 pb-24 sm:px-8">
+      <div class={[!@wide && "mx-auto max-w-xl space-y-4 pt-8"]}>
         {render_slot(@inner_block)}
       </div>
     </main>
@@ -129,6 +131,7 @@ defmodule LiripipWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
+        aria-label="Use the system theme"
       >
         <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>
@@ -137,6 +140,7 @@ defmodule LiripipWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="light"
+        aria-label="Use the light theme"
       >
         <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>
@@ -145,6 +149,7 @@ defmodule LiripipWeb.Layouts do
         class="flex p-2 cursor-pointer w-1/3"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="dark"
+        aria-label="Use the dark theme"
       >
         <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>

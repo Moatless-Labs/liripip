@@ -258,7 +258,7 @@ defmodule LiripipWeb.UserAuth do
   end
 
   @doc "Returns the path to redirect to after log in."
-  # the user was already logged in, redirect to settings
+  # the user was already logged in, so they came to unlock the settings
   def signed_in_path(%Plug.Conn{assigns: %{current_scope: %Scope{user: %Accounts.User{}}}}) do
     ~p"/users/settings"
   end
@@ -273,12 +273,17 @@ defmodule LiripipWeb.UserAuth do
       conn
     else
       conn
-      |> put_flash(:error, "You must log in to access this page.")
+      |> explain_log_in()
       |> maybe_store_return_to()
       |> redirect(to: ~p"/users/log-in")
       |> halt()
     end
   end
+
+  # The front page is where people arrive, so asking them to log in there
+  # is not an error.
+  defp explain_log_in(%{request_path: "/"} = conn), do: conn
+  defp explain_log_in(conn), do: put_flash(conn, :error, "You must log in to access this page.")
 
   defp maybe_store_return_to(%{method: "GET"} = conn) do
     put_session(conn, :user_return_to, current_path(conn))

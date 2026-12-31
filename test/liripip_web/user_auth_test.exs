@@ -331,6 +331,7 @@ defmodule LiripipWeb.UserAuthTest do
     end
 
     test "redirects if user is not authenticated", %{conn: conn} do
+      conn = %{conn | request_path: "/users/settings"}
       conn = conn |> fetch_flash() |> UserAuth.require_authenticated_user([])
       assert conn.halted
 
