@@ -36,8 +36,12 @@ defmodule Liripip.Habits.Habit do
     |> validate_length(:name, max: 100)
     |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
     |> validate_new_group_name()
-    # The largest id the database can look for
-    |> validate_number(:group_id, less_than: 2 ** 63, message: "This group was deleted.")
+    # The database can't look for larger ids, or for very negative ones
+    |> validate_number(:group_id,
+      greater_than: 0,
+      less_than: 2 ** 63,
+      message: "This group was deleted."
+    )
     |> foreign_key_constraint(:group_id, message: "This group was deleted.")
   end
 

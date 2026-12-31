@@ -112,7 +112,7 @@ defmodule Liripip.Habits.GroupsTest do
       {:ok, _} = Habits.delete_group(scope, deleted)
       habit = habit_fixture(scope)
 
-      for id <- [theirs.id, deleted.id, 2 ** 63] do
+      for id <- [theirs.id, deleted.id, 2 ** 63, -(2 ** 64)] do
         assert {:error, changeset} = Habits.update_habit(scope, habit, %{group_id: id})
         assert errors_on(changeset).group_id == ["This group was deleted."]
 
