@@ -51,6 +51,18 @@ defmodule LiripipWeb.UserLive.RegistrationTest do
       assert html_response(get(conn, ~p"/"), 200) =~ email
     end
 
+    test "takes the timezone from the browser", %{conn: conn} do
+      conn = put_connect_params(conn, %{"timezone" => "America/Chicago"})
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      email = unique_user_email()
+
+      lv
+      |> form("#registration_form", user: valid_user_attributes(email: email))
+      |> render_submit()
+
+      assert Liripip.Accounts.get_user_by_email(email).timezone == "America/Chicago"
+    end
+
     test "renders errors for duplicated email", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register")
 

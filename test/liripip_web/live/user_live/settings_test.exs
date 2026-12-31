@@ -37,6 +37,34 @@ defmodule LiripipWeb.UserLive.SettingsTest do
     end
   end
 
+  describe "timezone form" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      %{conn: log_in_user(conn, user), user: user}
+    end
+
+    test "saves a known timezone", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#timezone_form", user: %{timezone: "Europe/Copenhagen"})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/settings")
+
+      assert html =~ "Timezone saved."
+      assert Accounts.get_user!(user.id).timezone == "Europe/Copenhagen"
+    end
+
+    test "explains an unknown timezone", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+
+      assert lv
+             |> form("#timezone_form", user: %{timezone: "Mars/Olympus"})
+             |> render_submit() =~ "is not a known timezone"
+    end
+  end
+
   describe "update email form" do
     setup %{conn: conn} do
       user = user_fixture()

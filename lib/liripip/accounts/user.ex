@@ -6,6 +6,7 @@ defmodule Liripip.Accounts.User do
     field :email, :string
     field :password, :string, virtual: true, redact: true
     field :hashed_password, :string, redact: true
+    field :timezone, :string, default: "Etc/UTC"
     field :authenticated_at, :utc_datetime, virtual: true
 
     timestamps(type: :utc_datetime)
@@ -21,6 +22,28 @@ defmodule Liripip.Accounts.User do
     |> email_changeset(attrs, opts)
     |> password_changeset(attrs, opts)
   end
+
+  @doc """
+  A user changeset for changing the timezone, which decides when "today" starts.
+  """
+  def timezone_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:timezone])
+    |> validate_required([:timezone])
+    |> validate_change(:timezone, fn :timezone, timezone ->
+      if valid_timezone?(timezone),
+        do: [],
+        else: [timezone: "is not a known timezone, such as Europe/Copenhagen"]
+    end)
+  end
+
+  @doc """
+  Whether the name is in the timezone database.
+  """
+  def valid_timezone?(timezone) when is_binary(timezone),
+    do: match?({:ok, _}, DateTime.now(timezone))
+
+  def valid_timezone?(_), do: false
 
   @doc """
   A user changeset for changing the email.

@@ -85,6 +85,18 @@ defmodule Liripip.AccountsTest do
       assert %{password: ["should be at least 12 character(s)"]} = errors_on(changeset)
     end
 
+    test "falls back to UTC when the timezone is missing or unknown" do
+      for {given, saved} <- [
+            {nil, "Etc/UTC"},
+            {"Mars/Olympus", "Etc/UTC"},
+            {"Asia/Seoul", "Asia/Seoul"},
+            # Some browsers report older names
+            {"Asia/Calcutta", "Asia/Calcutta"}
+          ] do
+        assert {:ok, %{timezone: ^saved}} = Accounts.register_user(valid_user_attributes(), given)
+      end
+    end
+
     test "registers users with a hashed password" do
       email = unique_user_email()
       {:ok, user} = Accounts.register_user(valid_user_attributes(email: email))

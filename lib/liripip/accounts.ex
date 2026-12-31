@@ -65,6 +65,9 @@ defmodule Liripip.Accounts do
   @doc """
   Registers a user.
 
+  A `timezone` that is missing or unknown becomes UTC: it is detected by the
+  browser, so the person signing up could not fix an error about it.
+
   ## Examples
 
       iex> register_user(%{field: value})
@@ -74,8 +77,10 @@ defmodule Liripip.Accounts do
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs) do
-    %User{}
+  def register_user(attrs, timezone \\ nil) do
+    timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
+
+    %User{timezone: timezone}
     |> User.registration_changeset(attrs)
     |> Repo.insert()
   end
@@ -137,6 +142,20 @@ defmodule Liripip.Accounts do
         _ -> {:error, :transaction_aborted}
       end
     end)
+  end
+
+  @doc """
+  Returns an `%Ecto.Changeset{}` for changing the user timezone.
+  """
+  def change_user_timezone(user, attrs \\ %{}), do: User.timezone_changeset(user, attrs)
+
+  @doc """
+  Updates the user timezone.
+  """
+  def update_user_timezone(user, attrs) do
+    user
+    |> User.timezone_changeset(attrs)
+    |> Repo.update()
   end
 
   @doc """

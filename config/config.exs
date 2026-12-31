@@ -24,6 +24,9 @@ config :liripip,
   ecto_repos: [Liripip.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# Elixir only knows UTC by itself
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
 # Configure the endpoint
 config :liripip, LiripipWeb.Endpoint,
   url: [host: "localhost"],

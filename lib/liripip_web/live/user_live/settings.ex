@@ -12,9 +12,34 @@ defmodule LiripipWeb.UserLive.Settings do
       <div class="text-center">
         <.header>
           Account Settings
-          <:subtitle>Manage your account email address and password settings</:subtitle>
+          <:subtitle>Change your timezone, email address or password</:subtitle>
         </.header>
       </div>
+
+      <.form for={@timezone_form} id="timezone_form" phx-submit="update_timezone">
+        <.input
+          field={@timezone_form[:timezone]}
+          type="text"
+          label="Timezone"
+          list="timezones"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+        <datalist id="timezones" phx-hook=".Timezones" phx-update="ignore"></datalist>
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".Timezones">
+          export default {
+            mounted() {
+              for (const zone of Intl.supportedValuesOf("timeZone")) {
+                this.el.append(new Option(zone, zone))
+              }
+            },
+          }
+        </script>
+        <.button variant="primary" phx-disable-with="Saving...">Save timezone</.button>
+      </.form>
+
+      <div class="divider" />
 
       <.form for={@email_form} id="email_form" phx-submit="update_email" phx-change="validate_email">
         <.input
@@ -91,6 +116,7 @@ defmodule LiripipWeb.UserLive.Settings do
     socket =
       socket
       |> assign(:current_email, user.email)
+      |> assign(:timezone_form, to_form(Accounts.change_user_timezone(user)))
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
@@ -99,6 +125,19 @@ defmodule LiripipWeb.UserLive.Settings do
   end
 
   @impl true
+  def handle_event("update_timezone", %{"user" => params}, socket) do
+    case Accounts.update_user_timezone(socket.assigns.current_scope.user, params) do
+      {:ok, _user} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Timezone saved.")
+         |> push_navigate(to: ~p"/users/settings")}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :timezone_form, to_form(changeset))}
+    end
+  end
+
   def handle_event("validate_email", params, socket) do
     %{"user" => user_params} = params
 

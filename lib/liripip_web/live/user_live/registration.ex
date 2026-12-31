@@ -67,12 +67,17 @@ defmodule LiripipWeb.UserLive.Registration do
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{})
 
-    {:ok, socket |> assign(:trigger_submit, false) |> assign_form(changeset)}
+    timezone = get_connect_params(socket)["timezone"]
+
+    {:ok,
+     socket
+     |> assign(trigger_submit: false, timezone: timezone)
+     |> assign_form(changeset)}
   end
 
   @impl true
   def handle_event("save", %{"user" => user_params}, socket) do
-    case Accounts.register_user(user_params) do
+    case Accounts.register_user(user_params, socket.assigns.timezone) do
       {:ok, _user} ->
         # A LiveView cannot write the session cookie, so the browser submits
         # the same credentials to the session controller to finish logging in.
