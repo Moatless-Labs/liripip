@@ -506,11 +506,12 @@ defmodule Liripip.Accounts do
 
   @doc """
   Generates a session token.
+
+  Returns `nil` if the password changed since the user was loaded.
   """
   def generate_user_session_token(user) do
     {token, user_token} = UserToken.build_session_token(user)
-    Repo.insert!(user_token)
-    token
+    if insert_login_token(user, user_token), do: token
   end
 
   @doc """

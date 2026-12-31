@@ -111,6 +111,20 @@ defmodule LiripipWeb.UserSessionControllerTest do
     end
   end
 
+  describe "logging in while the password changes" do
+    test "refuses the old password", %{conn: conn, user: user} do
+      change_password_during_login(user)
+      params = %{"email" => user.email, "password" => valid_user_password()}
+      conn = post(conn, ~p"/users/log-in", %{"user" => params})
+
+      assert_received :password_changed
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert conn.assigns.flash == %{"error" => "Invalid email or password"}
+      refute get_session(conn, :user_token)
+      refute Liripip.Repo.get_by(Liripip.Accounts.UserToken, user_id: user.id)
+    end
+  end
+
   describe "DELETE /users/log-out" do
     test "logs the user out", %{conn: conn, user: user} do
       conn = conn |> log_in_user(user) |> delete(~p"/users/log-out")
