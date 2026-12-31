@@ -5,6 +5,8 @@ defmodule Liripip.Habits.Habit do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias Liripip.Habits.Completion
+
   schema "habits" do
     field :name, :string
     field :interval_count, :integer
@@ -34,6 +36,8 @@ defmodule Liripip.Habits.Habit do
     |> validate_length(:name, max: 100)
     |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
     |> validate_new_group_name()
+    # The largest id the database can look for
+    |> validate_number(:group_id, less_than: 2 ** 63, message: "This group was deleted.")
     |> foreign_key_constraint(:group_id, message: "This group was deleted.")
   end
 
@@ -51,8 +55,6 @@ defmodule Liripip.Habits.Habit do
     |> changeset(attrs)
     |> cast(attrs, [:last_completed_on])
     |> validate_required([:last_completed_on])
-    |> validate_change(:last_completed_on, fn :last_completed_on, date ->
-      if Date.after?(date, today), do: [last_completed_on: "can't be in the future"], else: []
-    end)
+    |> Completion.validate_day(:last_completed_on, today)
   end
 end

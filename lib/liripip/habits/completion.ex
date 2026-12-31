@@ -20,12 +20,24 @@ defmodule Liripip.Habits.Completion do
     completion
     |> cast(attrs, [:completed_on])
     |> validate_required([:completed_on])
-    |> validate_change(:completed_on, fn :completed_on, date ->
-      if Date.after?(date, today), do: [completed_on: "can't be in the future"], else: []
-    end)
+    |> validate_day(:completed_on, today)
     |> unique_constraint(:completed_on,
       name: :completions_habit_id_completed_on_index,
       message: "is already recorded"
     )
+  end
+
+  @doc """
+  Checks a day on which something was done.
+  """
+  def validate_day(changeset, field, today) do
+    validate_change(changeset, field, fn ^field, date ->
+      cond do
+        Date.after?(date, today) -> [{field, "can't be in the future"}]
+        # The database can't store all of these
+        date.year < 1 -> [{field, "is invalid"}]
+        true -> []
+      end
+    end)
   end
 end
