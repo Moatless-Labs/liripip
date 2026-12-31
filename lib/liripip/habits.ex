@@ -220,9 +220,14 @@ defmodule Liripip.Habits do
       )
 
     if old && Map.merge(old, Map.take(changes, Map.keys(old))) != old do
+      latest = from p in PastInterval, where: p.habit_id == ^habit.id, select: max(p.changed_on)
+      # Moving to an earlier timezone can make today a day before the latest
+      # change, but the changes have to stay in order
+      changed_on = Enum.max([today, Repo.one(latest) || today], Date)
+
       # After a second change on one day, the first one of that day still says
       # what applied until then
-      %PastInterval{habit_id: habit.id, changed_on: today}
+      %PastInterval{habit_id: habit.id, changed_on: changed_on}
       |> Map.merge(old)
       |> Repo.insert!(on_conflict: :nothing, conflict_target: [:habit_id, :changed_on])
     end

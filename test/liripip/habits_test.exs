@@ -249,6 +249,17 @@ defmodule Liripip.HabitsTest do
       assert Enum.sort(past_intervals()) == [{10, :day}, {20, :day}]
     end
 
+    test "stays in order when the timezone changes in between", %{scope: scope} do
+      # These two are always 25 hours apart, so never on the same date
+      ahead = put_in(scope.user.timezone, "Pacific/Kiritimati")
+      behind = put_in(scope.user.timezone, "Pacific/Pago_Pago")
+      habit = habit_fixture(scope)
+
+      {:ok, habit} = Habits.update_habit(ahead, habit, %{interval_count: 20})
+      {:ok, _} = Habits.update_habit(behind, habit, %{interval_count: 30})
+      assert past_intervals() == [{10, :day}]
+    end
+
     test "remembers nothing when it isn't saved", %{scope: scope} do
       habit = habit_fixture(scope)
       group_fixture(scope, "Kitchen")
