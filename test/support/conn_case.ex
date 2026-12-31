@@ -68,6 +68,21 @@ defmodule LiripipWeb.ConnCase do
   end
 
   @doc """
+  Setup helper that registers a user and logs them in to the API.
+  """
+  def register_and_log_in_device(%{conn: conn}) do
+    user = Liripip.AccountsFixtures.user_fixture()
+    token = Liripip.AccountsFixtures.device_token_fixture(user)
+    %{conn: use_token(conn, token), user: user, scope: Liripip.Accounts.Scope.for_user(user)}
+  end
+
+  @doc """
+  Sends the token along with API requests.
+  """
+  def use_token(conn, token),
+    do: Plug.Conn.put_req_header(conn, "authorization", "Bearer #{token}")
+
+  @doc """
   Logs the given `user` into the `conn`.
 
   It returns an updated `conn`.

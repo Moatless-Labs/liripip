@@ -35,6 +35,15 @@ defmodule Liripip.AccountsFixtures do
     attrs |> user_fixture() |> Ecto.Changeset.change(confirmed_at: nil) |> Liripip.Repo.update!()
   end
 
+  @doc """
+  Logs the user in on a device and returns its token for the API.
+  """
+  def device_token_fixture(user, device_name \\ "Phone") do
+    attrs = %{email: user.email, password: valid_user_password(), device_name: device_name}
+    {:ok, token} = Accounts.log_in_device(attrs, make_ref())
+    token
+  end
+
   def user_scope_fixture do
     user = user_fixture()
     user_scope_fixture(user)
