@@ -18,6 +18,7 @@ the longer it's been, the longer the tail.
 
 - **Hover** over a tile to see its details, or **click** to keep them open.
 - **Double-click** a tile to mark it as done today. You get ten seconds to undo.
+- **Correct a mistake** later under History in the details, where you can remove past dates.
 - Open the details to record an earlier day, edit the habit, or delete it.
 
 ## Host it yourself

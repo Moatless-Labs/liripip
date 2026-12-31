@@ -100,18 +100,37 @@ defmodule Liripip.HabitsTest do
     end
   end
 
-  describe "undo_completion/2" do
+  describe "list_completions/3" do
+    test "gives the newest first and says if there are more", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 4)
+      habit_fixture(scope, name: "other")
+      days = [today, Date.add(today, -4), Date.add(today, -6)]
+
+      for day <- [Date.add(today, -6), today],
+          do: {:ok, _} = Habits.complete_habit(scope, habit, %{completed_on: day})
+
+      assert {completions, false} = Habits.list_completions(scope, habit, 3)
+      assert Enum.map(completions, & &1.completed_on) == days
+
+      assert {completions, true} = Habits.list_completions(scope, habit, 2)
+      assert Enum.map(completions, & &1.completed_on) == Enum.take(days, 2)
+    end
+  end
+
+  describe "delete_completion/2" do
     test "goes back to the previous completion", %{scope: scope, today: today} do
       habit = habit_fixture(scope, days_ago: 4)
       {:ok, completion} = Habits.complete_habit(scope, habit)
-      assert {:ok, _} = Habits.undo_completion(scope, completion.id)
+      assert {:ok, %{completed_on: ^today}} = Habits.delete_completion(scope, completion.id)
       assert reload(scope, habit).last_completed_on == Date.add(today, -4)
-      assert {:error, :not_found} = Habits.undo_completion(scope, completion.id)
+      assert {:error, :not_found} = Habits.delete_completion(scope, completion.id)
     end
 
     test "keeps the only completion", %{scope: scope} do
       habit_fixture(scope)
-      assert {:error, :only_completion} = Habits.undo_completion(scope, Repo.one!(Completion).id)
+
+      assert {:error, :only_completion} =
+               Habits.delete_completion(scope, Repo.one!(Completion).id)
     end
   end
 
@@ -135,7 +154,8 @@ defmodule Liripip.HabitsTest do
     assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
-    assert {:error, :not_found} = Habits.undo_completion(scope, completion.id)
+    assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end
+    assert {:error, :not_found} = Habits.delete_completion(scope, completion.id)
 
     # Naming another owner in the attributes has no effect
     assert {:ok, %Habit{} = mine} =

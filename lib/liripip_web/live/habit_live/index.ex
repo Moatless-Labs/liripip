@@ -9,6 +9,8 @@ defmodule LiripipWeb.HabitLive.Index do
   # How often to check whether a new day has started where the user is
   @day_check_ms :timer.minutes(1)
   @undo_ms :timer.seconds(10)
+  # How many more completions each "Show older" adds to the history
+  @history_step 20
 
   @impl true
   def render(assigns) do
@@ -35,6 +37,7 @@ defmodule LiripipWeb.HabitLive.Index do
           habit={habit}
           pinned={habit.id == @pinned_id}
           completion_form={habit.id == @pinned_id && @completion_form}
+          history={if(habit.id == @pinned_id, do: @history)}
           today={@today}
         />
       </ul>
@@ -75,6 +78,7 @@ defmodule LiripipWeb.HabitLive.Index do
     {:ok,
      socket
      |> assign(page_title: "Your habits", pinned_id: nil, completion_form: nil, undo: nil)
+     |> assign(history: nil, history_limit: @history_step)
      |> load_habits()}
   end
 
@@ -107,7 +111,8 @@ defmodule LiripipWeb.HabitLive.Index do
       {:noreply, socket}
     else
       changeset = Habits.change_completion(socket.assigns.current_scope)
-      {:noreply, assign(socket, pinned_id: id, completion_form: to_form(changeset))}
+
+      {:noreply, assign(socket, pinned_id: id, completion_form: to_form(changeset), history: nil)}
     end
   end
 
@@ -132,6 +137,30 @@ defmodule LiripipWeb.HabitLive.Index do
       else: {:noreply, socket}
   end
 
+  def handle_event("toggle_history", _params, %{assigns: %{history: nil}} = socket),
+    do: {:noreply, load_history(socket, @history_step)}
+
+  def handle_event("toggle_history", _params, socket),
+    do: {:noreply, assign(socket, history: nil)}
+
+  def handle_event("show_older", _params, socket),
+    do: {:noreply, load_history(socket, socket.assigns.history_limit + @history_step)}
+
+  # The details stay open, since there may be more to correct
+  def handle_event("remove_completion", %{"id" => id}, socket) do
+    with {:ok, %{completed_on: date} = completion} <-
+           Habits.delete_completion(socket.assigns.current_scope, id),
+         %{} = habit <- Enum.find(socket.assigns.habits, &(&1.id == completion.habit_id)) do
+      {:noreply,
+       socket
+       |> clear_flash()
+       |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, habit, date})}
+    else
+      # Another tab removed it or its siblings, and the history will catch up
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_event("delete", %{"id" => id}, socket) do
     if habit = Enum.find(socket.assigns.habits, &(&1.id == id)),
       do: {:ok, _} = Habits.delete_habit(socket.assigns.current_scope, habit)
@@ -143,7 +172,7 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
-    Habits.undo_completion(socket.assigns.current_scope, socket.assigns.undo.completion_id)
+    revert(socket.assigns.undo.change, socket.assigns.current_scope)
     {:noreply, assign(socket, undo: nil)}
   end
 
@@ -178,9 +207,9 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_info(:habits_changed, socket), do: {:noreply, load_habits(socket)}
 
   # Leaves a newer offer alone
-  def handle_info({:expire_undo, completion_id}, socket) do
+  def handle_info({:expire_undo, ref}, socket) do
     case socket.assigns.undo do
-      %{completion_id: ^completion_id} -> {:noreply, assign(socket, undo: nil)}
+      %{ref: ^ref} -> {:noreply, assign(socket, undo: nil)}
       _ -> {:noreply, socket}
     end
   end
@@ -198,7 +227,7 @@ defmodule LiripipWeb.HabitLive.Index do
         socket
         |> clear_flash()
         |> assign(pinned_id: nil)
-        |> offer_undo(completion, "Done today: #{habit.name}")
+        |> offer_undo("Done today: #{habit.name}", {:completed, completion})
 
       {:error, _already_recorded} ->
         socket
@@ -213,7 +242,10 @@ defmodule LiripipWeb.HabitLive.Index do
         socket
         |> clear_flash()
         |> assign(pinned_id: nil)
-        |> offer_undo(completion, backdated_message(habit, completion.completed_on))
+        |> offer_undo(
+          backdated_message(habit, completion.completed_on),
+          {:completed, completion}
+        )
 
       {:error, changeset} ->
         assign(socket, completion_form: to_form(changeset))
@@ -229,14 +261,38 @@ defmodule LiripipWeb.HabitLive.Index do
       else: "Done on #{Format.date(date)}: #{habit.name}"
   end
 
-  defp offer_undo(socket, completion, message) do
-    Process.send_after(self(), {:expire_undo, completion.id}, @undo_ms)
-    assign(socket, undo: %{completion_id: completion.id, message: message})
+  defp offer_undo(socket, message, change) do
+    ref = make_ref()
+    Process.send_after(self(), {:expire_undo, ref}, @undo_ms)
+    assign(socket, undo: %{ref: ref, message: message, change: change})
   end
+
+  # Both fail harmlessly if another tab already did the same
+  defp revert({:completed, completion}, scope), do: Habits.delete_completion(scope, completion.id)
+
+  defp revert({:removed, habit, date}, scope),
+    do: Habits.complete_habit(scope, habit, %{completed_on: date})
 
   defp load_habits(socket) do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
-    assign(socket, today: today, habits: Habits.list_habits(scope, today))
+    socket = assign(socket, today: today, habits: Habits.list_habits(scope, today))
+
+    if socket.assigns.history,
+      do: load_history(socket, socket.assigns.history_limit),
+      else: socket
+  end
+
+  defp load_history(socket, limit) do
+    # Not found when it was deleted in another tab a moment ago
+    history =
+      if habit = Enum.find(socket.assigns.habits, &(&1.id == socket.assigns.pinned_id)) do
+        {completions, older?} =
+          Habits.list_completions(socket.assigns.current_scope, habit, limit)
+
+        %{completions: completions, older?: older?}
+      end
+
+    assign(socket, history: history, history_limit: limit)
   end
 end
