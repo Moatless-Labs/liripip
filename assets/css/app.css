@@ -468,3 +468,36 @@ body {
   background: var(--color-base-content);
   box-shadow: 0 0 0 1px var(--color-base-200);
 }
+
+.months {
+  display: flex;
+  margin-top: 0.75rem;
+}
+.months li {
+  /* All the same width, however long the name of the month is */
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: clamp(0.8125rem, 3.6vw, 1.0625rem);
+  text-align: center;
+  line-height: 1.25;
+}
+.month-column {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* The bars get what the number leaves over */
+  height: 10rem;
+  padding-top: 1.25rem;
+  border-bottom: 1px solid var(--color-base-content);
+}
+.month-bar {
+  flex: none;
+  width: 1.25rem;
+  max-width: 70%;
+  margin-inline: auto;
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--chart-main);
+}
+.month-year {
+  display: block;
+}

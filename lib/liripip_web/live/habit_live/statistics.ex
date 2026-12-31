@@ -104,6 +104,7 @@ defmodule LiripipWeb.HabitLive.Statistics do
 
       <p class="flex gap-5">
         <.link navigate={~p"/"} class="underline">Back to your habits</.link>
+        <.link navigate={~p"/statistics"} class="underline">All statistics</.link>
       </p>
     </Layouts.app>
     """

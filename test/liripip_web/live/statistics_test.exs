@@ -104,6 +104,35 @@ defmodule LiripipWeb.StatisticsTest do
     end
   end
 
+  describe "of all habits" do
+    test "explain themselves when empty", %{conn: conn, scope: scope} do
+      habit_fixture(user_scope_fixture())
+      {:ok, lv, _html} = live(conn, ~p"/statistics")
+      assert has_element?(lv, "#no-statistics")
+      refute has_element?(lv, "#months")
+      {:ok, tiles, _html} = live(conn, ~p"/")
+      refute has_element?(tiles, "#statistics-link")
+
+      habit_fixture(scope)
+      assert has_element?(tiles, "#statistics-link")
+      assert has_element?(lv, "#none-neglected")
+      month = Date.beginning_of_month(Habits.today(scope))
+      assert has_element?(lv, "#month-#{month}", "1")
+    end
+
+    test "name the neglected habits and link to them", %{conn: conn, scope: scope} do
+      habit = habit_done(scope, "Oven", [60, 40, 20, 12])
+      {:ok, lv, _html} = live(conn, ~p"/statistics")
+      assert has_element?(lv, "#neglected-explanation")
+      assert has_element?(lv, "#neglected-#{habit.id}", "Late 3 of 4 times")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               lv |> element("#neglected-#{habit.id} a") |> render_click()
+
+      assert to == ~p"/habits/#{habit}/statistics"
+    end
+  end
+
   test "averages use the unit of the habit, or a smaller one" do
     for {days, unit, words} <- [
           {1.0, :day, "every day"},

@@ -100,6 +100,12 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Whether the user has any habits, archived or not.
+  """
+  def any_habits?(%Scope{user: user}),
+    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id)
+
+  @doc """
   Whether the user has any archived habits.
   """
   def any_archived?(%Scope{user: user}),
