@@ -282,7 +282,7 @@ defmodule LiripipWeb.HabitLive.Index do
     socket
     |> clear_flash()
     |> assign(pinned_id: nil)
-    |> put_flash(:error, "This habit no longer exists.")
+    |> put_flash(:error, "This habit was archived or deleted.")
   end
 
   # Without this explanation, a tile that doesn't change would look broken

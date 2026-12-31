@@ -69,7 +69,7 @@ defmodule LiripipWeb.HabitLive.Archived do
          {:ok, _} <- Habits.restore_habit(socket.assigns.current_scope, habit) do
       {:noreply, show(socket, :info, "#{habit.name} is back with your habits.")}
     else
-      _ -> {:noreply, show(socket, :error, "This habit no longer exists.")}
+      _ -> {:noreply, show(socket, :error, "This habit was restored or deleted.")}
     end
   end
 

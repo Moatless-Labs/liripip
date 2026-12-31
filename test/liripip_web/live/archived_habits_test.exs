@@ -56,7 +56,7 @@ defmodule LiripipWeb.ArchivedHabitsTest do
   test "says when a habit is gone, and ignores other people's", %{conn: conn} do
     theirs = archived_fixture(user_scope_fixture(), name: "Not mine")
     {:ok, lv, _html} = live(conn, ~p"/habits/archived")
-    assert render_click(lv, "restore", %{"id" => theirs.id}) =~ "no longer exists"
+    assert render_click(lv, "restore", %{"id" => theirs.id}) =~ "restored or deleted"
     render_click(lv, "delete", %{"id" => theirs.id})
     assert Repo.reload(theirs).archived_at
   end

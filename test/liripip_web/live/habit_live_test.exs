@@ -360,7 +360,9 @@ defmodule LiripipWeb.HabitLiveTest do
 
     test "archiving a habit that is gone says so", %{lv: lv, scope: scope, habit: habit} do
       {:ok, _} = Habits.delete_habit(scope, habit)
-      assert render_click(lv, "archive", %{"id" => habit.id}) =~ "This habit no longer exists."
+
+      assert render_click(lv, "archive", %{"id" => habit.id}) =~
+               "This habit was archived or deleted."
     end
 
     test "a page that is behind can't mark an archived habit as done", context do
@@ -374,7 +376,9 @@ defmodule LiripipWeb.HabitLiveTest do
         update_in(state.socket, &Phoenix.Component.assign(&1, habits: habits))
       end)
 
-      assert render_click(lv, "complete", %{"id" => habit.id}) =~ "This habit no longer exists."
+      assert render_click(lv, "complete", %{"id" => habit.id}) =~
+               "This habit was archived or deleted."
+
       refute has_element?(lv, "#undo")
     end
 
