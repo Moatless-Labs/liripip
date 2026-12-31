@@ -140,6 +140,22 @@ defmodule Liripip.Accounts do
   end
 
   @doc """
+  Whether this installation can send email.
+  """
+  def mail_enabled?, do: Application.fetch_env!(:liripip, :mail_enabled)
+
+  @doc """
+  Updates the user email without confirming the new address.
+
+  For installations that cannot send email. Callers must have checked sudo mode.
+  """
+  def update_user_email_without_confirmation(user, attrs) do
+    user
+    |> User.email_changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc """
   Returns an `%Ecto.Changeset{}` for changing the user password.
 
   See `Liripip.Accounts.User.password_changeset/3` for a list of supported options.
@@ -172,6 +188,35 @@ defmodule Liripip.Accounts do
     user
     |> User.password_changeset(attrs)
     |> update_user_and_delete_all_tokens()
+  end
+
+  @doc ~S"""
+  Emails the user a link for choosing a new password.
+
+  ## Examples
+
+      iex> deliver_user_reset_password_instructions(user, &url(~p"/users/reset-password/#{&1}"))
+      {:ok, %{to: ..., body: ...}}
+
+  """
+  def deliver_user_reset_password_instructions(%User{} = user, reset_password_url_fun)
+      when is_function(reset_password_url_fun, 1) do
+    {encoded_token, user_token} = UserToken.build_email_token(user, "reset_password")
+    Repo.insert!(user_token)
+
+    UserNotifier.deliver_reset_password_instructions(user, reset_password_url_fun.(encoded_token))
+  end
+
+  @doc """
+  Gets the user a password reset token was sent to, or `nil` if it is not valid.
+
+  Pass that user to `update_user_password/2`, which also expires the token.
+  """
+  def get_user_by_reset_password_token(token) do
+    case UserToken.verify_reset_password_token_query(token) do
+      {:ok, query} -> Repo.one(query)
+      :error -> nil
+    end
   end
 
   ## Session

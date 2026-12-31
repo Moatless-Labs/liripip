@@ -12,6 +12,7 @@ defmodule Liripip.Application do
       Liripip.Repo,
       {DNSCluster, query: Application.get_env(:liripip, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Liripip.PubSub},
+      {Task.Supervisor, name: Liripip.TaskSupervisor},
       # Start a worker by calling: Liripip.Worker.start_link(arg)
       # {Liripip.Worker, arg},
       # Start to serve requests, typically the last entry

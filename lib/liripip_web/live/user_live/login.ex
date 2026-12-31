@@ -56,6 +56,10 @@ defmodule LiripipWeb.UserLive.Login do
             Log in only this time
           </.button>
         </.form>
+
+        <p :if={!@current_scope} class="text-center text-sm">
+          <.link navigate={~p"/users/reset-password"} class="underline">Forgot your password?</.link>
+        </p>
       </div>
     </Layouts.app>
     """

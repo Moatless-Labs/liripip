@@ -8,7 +8,7 @@ defmodule Liripip.Accounts.UserNotifier do
     email =
       new()
       |> to(recipient)
-      |> from({"Liripip", "contact@example.com"})
+      |> from({"Liripip", Application.fetch_env!(:liripip, :mail_from)})
       |> subject(subject)
       |> text_body(body)
 
@@ -34,6 +34,21 @@ defmodule Liripip.Accounts.UserNotifier do
     If you didn't request this change, please ignore this.
 
     ==============================
+    """)
+  end
+
+  @doc """
+  Deliver instructions to choose a new password.
+  """
+  def deliver_reset_password_instructions(user, url) do
+    deliver(user.email, "Reset your Liripip password", """
+    Hi #{user.email},
+
+    You can choose a new password by visiting the URL below. It works for one hour.
+
+    #{url}
+
+    If you didn't ask for this, you can ignore this email.
     """)
   end
 end

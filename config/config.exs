@@ -44,6 +44,10 @@ config :liripip, LiripipWeb.Endpoint,
 # at the `config/runtime.exs`.
 config :liripip, Liripip.Mailer, adapter: Swoosh.Adapters.Local
 
+# Email is optional. Production turns this off unless SMTP is configured.
+config :liripip, :mail_enabled, true
+config :liripip, :mail_from, "liripip@localhost"
+
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.25.4",
