@@ -368,6 +368,24 @@ defmodule LiripipWeb.HabitLiveTest do
       assert has_element?(lv, "#undo", "Archived: Call mom")
     end
 
+    test "a removed day can be put back after the habit was archived", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      render_click(lv, "remove_completion", %{"id" => completion.id})
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      lv |> element("#undo button") |> render_click()
+      refute has_element?(lv, "#undo")
+      assert {[_, _], false} = Habits.list_completions(scope, habit, 5)
+    end
+
+    test "says when undoing fails", %{lv: lv, scope: scope, habit: habit} do
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      {:ok, _} = Habits.delete_habit(scope, habit)
+
+      assert lv |> element("#undo button") |> render_click() =~
+               "This can&#39;t be undone anymore."
+    end
+
     test "archiving a habit that is gone says so", %{lv: lv, scope: scope, habit: habit} do
       {:ok, _} = Habits.delete_habit(scope, habit)
 

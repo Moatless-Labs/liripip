@@ -165,7 +165,7 @@ defmodule LiripipWeb.HabitLive.Index do
       {:noreply,
        socket
        |> clear_flash()
-       |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, habit, date})}
+       |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, completion})}
     else
       # Another tab removed it or its siblings, and the history will catch up
       _ -> {:noreply, socket}
@@ -196,8 +196,13 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
-    revert(socket.assigns.undo.change, socket.assigns.current_scope)
-    {:noreply, assign(socket, undo: nil)}
+    result = revert(socket.assigns.undo.change, socket.assigns.current_scope)
+    socket = socket |> clear_flash() |> assign(undo: nil)
+
+    case result do
+      {:ok, _} -> {:noreply, socket}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "This can't be undone anymore.")}
+    end
   end
 
   def handle_event("validate", %{"habit" => params}, socket) do
@@ -305,11 +310,14 @@ defmodule LiripipWeb.HabitLive.Index do
     assign(socket, undo: %{ref: ref, message: message, change: change})
   end
 
-  # These fail harmlessly if another tab already did the same
-  defp revert({:completed, completion}, scope), do: Habits.delete_completion(scope, completion.id)
+  defp revert({:completed, completion}, scope) do
+    # Another tab may have removed it already
+    with {:error, :not_found} <- Habits.delete_completion(scope, completion.id),
+         do: {:ok, completion}
+  end
 
-  defp revert({:removed, habit, date}, scope),
-    do: Habits.complete_habit(scope, habit, %{completed_on: date})
+  defp revert({:removed, completion}, scope),
+    do: Habits.undo_delete_completion(scope, completion)
 
   defp revert({:archived, habit}, scope), do: Habits.restore_habit(scope, habit)
 

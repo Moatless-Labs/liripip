@@ -172,19 +172,35 @@ defmodule Liripip.Habits do
   """
   def complete_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ nil) do
     authorize!(scope, habit)
-    today = today(scope)
+    active = from h in Habit, where: h.id == ^habit.id and is_nil(h.archived_at)
+    insert_completion(scope, active, habit, attrs || %{completed_on: today(scope)})
+  end
 
+  @doc """
+  Puts back a completion that was just deleted, also if the habit was archived
+  in the meantime.
+
+  Returns `{:error, :not_found}` if the habit no longer exists.
+  """
+  def undo_delete_completion(%Scope{} = scope, %Completion{} = completion) do
+    any = from h in Habit, where: h.id == ^completion.habit_id and h.user_id == ^scope.user.id
+    habit = %Habit{id: completion.habit_id}
+    attrs = %{completed_on: completion.completed_on}
+
+    # Another tab may have recorded the same day again, which is just as good
+    insert_completion(scope, any, habit, attrs,
+      on_conflict: :nothing,
+      conflict_target: [:habit_id, :completed_on]
+    )
+  end
+
+  defp insert_completion(scope, habit_query, habit, attrs, opts \\ []) do
     Repo.transact(fn ->
       # Locked, so that it can't be archived or deleted in the meantime
-      active? =
-        Repo.exists?(
-          from h in Habit, where: h.id == ^habit.id and is_nil(h.archived_at), lock: "FOR SHARE"
-        )
-
-      if active? do
+      if Repo.exists?(lock(habit_query, "FOR SHARE")) do
         %Completion{habit_id: habit.id}
-        |> Completion.changeset(attrs || %{completed_on: today}, today)
-        |> Repo.insert()
+        |> Completion.changeset(attrs, today(scope))
+        |> Repo.insert(opts)
       else
         {:error, :not_found}
       end

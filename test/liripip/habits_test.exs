@@ -134,6 +134,36 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  describe "undo_delete_completion/2" do
+    setup %{scope: scope} do
+      habit = habit_fixture(scope, days_ago: 4)
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      {:ok, completion} = Habits.delete_completion(scope, completion.id)
+      %{habit: habit, completion: completion}
+    end
+
+    test "puts the day back, once", %{scope: scope, today: today} = context do
+      for _ <- 1..2,
+          do: assert({:ok, _} = Habits.undo_delete_completion(scope, context.completion))
+
+      assert reload(scope, context.habit).last_completed_on == today
+      assert Repo.aggregate(Completion, :count) == 2
+    end
+
+    test "also works for an archived habit", %{scope: scope, today: today} = context do
+      {:ok, _} = Habits.archive_habit(scope, context.habit)
+      assert {:ok, _} = Habits.undo_delete_completion(scope, context.completion)
+      assert [%{last_completed_on: ^today}] = Habits.list_archived_habits(scope)
+    end
+
+    test "says when the habit is gone or someone else's", %{scope: scope} = context do
+      other = user_scope_fixture()
+      assert Habits.undo_delete_completion(other, context.completion) == {:error, :not_found}
+      {:ok, _} = Habits.delete_habit(scope, context.habit)
+      assert Habits.undo_delete_completion(scope, context.completion) == {:error, :not_found}
+    end
+  end
+
   describe "archive_habit/2 and restore_habit/2" do
     test "put a habit away and bring it back with its history", %{scope: scope, today: today} do
       habit = habit_fixture(scope, days_ago: 12)
