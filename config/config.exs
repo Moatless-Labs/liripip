@@ -7,9 +7,25 @@
 # General application configuration
 import Config
 
+config :liripip, :scopes,
+  user: [
+    default: true,
+    module: Liripip.Accounts.Scope,
+    assign_key: :current_scope,
+    access_path: [:user, :id],
+    schema_key: :user_id,
+    schema_type: :id,
+    schema_table: :users,
+    test_data_fixture: Liripip.AccountsFixtures,
+    test_setup_helper: :register_and_log_in_user
+  ]
+
 config :liripip,
   ecto_repos: [Liripip.Repo],
   generators: [timestamp_type: :utc_datetime]
+
+# Elixir only knows UTC by itself
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
 
 # Configure the endpoint
 config :liripip, LiripipWeb.Endpoint,
@@ -30,6 +46,13 @@ config :liripip, LiripipWeb.Endpoint,
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
 config :liripip, Liripip.Mailer, adapter: Swoosh.Adapters.Local
+
+# Whether anyone can create an account. See LIRIPIP_SIGNUP_ENABLED in runtime.exs.
+config :liripip, :signup_enabled, true
+
+# Email is optional. Production turns this off unless SMTP is configured.
+config :liripip, :mail_enabled, true
+config :liripip, :mail_from, "liripip@localhost"
 
 # Configure esbuild (the version is required)
 config :esbuild,

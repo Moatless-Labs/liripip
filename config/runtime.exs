@@ -100,21 +100,59 @@ if config_env() == :prod do
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
 
-  # ## Configuring the mailer
-  #
-  # In production you need to configure the mailer to use a different adapter.
-  # Here is an example configuration for Mailgun:
-  #
-  #     config :liripip, Liripip.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # Most non-SMTP adapters require an API client. Swoosh supports Req, Hackney,
-  # and Finch out-of-the-box. This configuration is typically done at
-  # compile-time in your config/prod.exs:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Req
-  #
-  # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
+  case System.get_env("LIRIPIP_SIGNUP_ENABLED", "true") do
+    "true" ->
+      config :liripip, :signup_enabled, true
+
+    "false" ->
+      config :liripip, :signup_enabled, false
+
+    # A typo must not silently leave signup open
+    other ->
+      raise "LIRIPIP_SIGNUP_ENABLED must be true or false, got: #{inspect(other)}"
+  end
+
+  # Email is optional. Without SMTP_HOST, password reset by email is
+  # unavailable and an administrator resets passwords instead.
+  smtp_host = System.get_env("SMTP_HOST")
+  config :liripip, :mail_enabled, smtp_host not in [nil, ""]
+
+  if smtp_host not in [nil, ""] do
+    smtp_username = System.get_env("SMTP_USERNAME")
+
+    mail_from =
+      System.get_env("MAIL_FROM") ||
+        raise "environment variable MAIL_FROM is required when SMTP_HOST is set"
+
+    config :liripip, :mail_from, mail_from
+
+    tls_options = [
+      verify: :verify_peer,
+      cacerts: :public_key.cacerts_get(),
+      server_name_indication: String.to_charlist(smtp_host),
+      customize_hostname_check: [
+        match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+      ],
+      depth: 4
+    ]
+
+    config :liripip, Liripip.Mailer,
+      adapter: Swoosh.Adapters.SMTP,
+      relay: smtp_host,
+      port: String.to_integer(System.get_env("SMTP_PORT") || "587"),
+      username: smtp_username,
+      password: System.get_env("SMTP_PASSWORD"),
+      auth: if(smtp_username in [nil, ""], do: :never, else: :always),
+      # SMTP_SSL=true is for servers that expect TLS from the first byte,
+      # usually on port 465. Otherwise STARTTLS is required unless disabled.
+      ssl: System.get_env("SMTP_SSL") == "true",
+      tls:
+        if(System.get_env("SMTP_SSL") == "true" or System.get_env("SMTP_STARTTLS") == "false",
+          do: :never,
+          else: :always
+        ),
+      tls_options: tls_options,
+      sockopts: if(System.get_env("SMTP_SSL") == "true", do: tls_options, else: []),
+      retries: 1
+  end
 end

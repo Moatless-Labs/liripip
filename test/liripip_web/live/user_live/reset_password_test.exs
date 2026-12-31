@@ -1,0 +1,128 @@
+defmodule LiripipWeb.UserLive.ResetPasswordTest do
+  # Not async: mail settings are global, and the reset email is sent from
+  # another process, which needs the shared sandbox.
+  use LiripipWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+  import Swoosh.TestAssertions
+  import Liripip.AccountsFixtures
+
+  alias Liripip.Accounts
+  alias Liripip.Accounts.UserToken
+  alias Liripip.Repo
+
+  setup :set_swoosh_global
+
+  setup do
+    %{user: user_fixture()}
+  end
+
+  defp disable_mail(_context) do
+    Application.put_env(:liripip, :mail_enabled, false)
+    on_exit(fn -> Application.put_env(:liripip, :mail_enabled, true) end)
+  end
+
+  defp reset_token(user) do
+    extract_user_token(&Accounts.deliver_user_reset_password_instructions(user, &1))
+  end
+
+  describe "asking for a link" do
+    test "emails a working link", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password")
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#forgot_password_form", user: %{email: user.email})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log-in")
+
+      assert html =~ "If that email has an account"
+      assert_receive {:email, email}, 1_000
+      assert email.to == [{"", user.email}]
+      [path] = Regex.run(~r"/users/reset-password/\S+", email.text_body)
+      assert {:ok, _lv, _html} = live(conn, path)
+    end
+
+    test "does not disclose unknown addresses", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password")
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#forgot_password_form", user: %{email: "nobody@example.com"})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log-in")
+
+      assert html =~ "If that email has an account"
+      refute_email_sent()
+    end
+  end
+
+  describe "using a link" do
+    test "changes the password once and ends other sessions", %{conn: conn, user: user} do
+      session = Accounts.generate_user_session_token(user)
+      token = reset_token(user)
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password/#{token}")
+
+      params = %{password: "a brand new one", password_confirmation: "a brand new one"}
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#reset_password_form", user: params)
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log-in")
+
+      assert html =~ "Password saved"
+      assert Accounts.get_user_by_email_and_password(user.email, "a brand new one")
+      refute Accounts.get_user_by_session_token(session)
+
+      assert {:error, {:live_redirect, %{to: "/users/reset-password"}}} =
+               live(conn, ~p"/users/reset-password/#{token}")
+    end
+
+    test "shows validation errors", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password/#{reset_token(user)}")
+
+      html =
+        lv
+        |> form("#reset_password_form", user: %{password: "short", password_confirmation: "no"})
+        |> render_submit()
+
+      assert html =~ "should be at least 12 character"
+      assert html =~ "does not match password"
+    end
+
+    test "rejects malformed and expired links", %{conn: conn, user: user} do
+      assert {:error, {:live_redirect, _}} = live(conn, ~p"/users/reset-password/oops")
+
+      token = reset_token(user)
+      old = DateTime.add(DateTime.utc_now(:second), -61, :minute)
+      Repo.update_all(UserToken, set: [inserted_at: old])
+      assert {:error, {:live_redirect, _}} = live(conn, ~p"/users/reset-password/#{token}")
+    end
+  end
+
+  describe "without email" do
+    setup :disable_mail
+
+    test "points people to the administrator", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password")
+      assert has_element?(lv, "#reset-by-admin")
+      refute has_element?(lv, "#forgot_password_form")
+    end
+
+    test "changes the account email straight away", %{conn: conn, user: user} do
+      conn = log_in_user(conn, user)
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+      email = unique_user_email()
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#email_form", user: %{email: email})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/settings")
+
+      assert html =~ "Email changed successfully."
+      assert Accounts.get_user_by_email(email)
+    end
+  end
+end
