@@ -176,7 +176,8 @@ defmodule LiripipWeb.UserLive.ResetPasswordTest do
         |> follow_redirect(conn, ~p"/users/settings")
 
       assert html =~ "Email changed successfully."
-      assert Accounts.get_user_by_email(email)
+      # Nobody has checked the new address
+      assert %{confirmed_at: nil} = Accounts.get_user_by_email(email)
     end
   end
 end

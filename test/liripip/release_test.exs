@@ -15,7 +15,7 @@ defmodule Liripip.ReleaseTest do
     email = unique_user_email()
     output = capture_io(fn -> Release.create_user(email, "Asia/Seoul") end)
 
-    assert %{timezone: "Asia/Seoul"} =
+    assert %{timezone: "Asia/Seoul", confirmed_at: %DateTime{}} =
              Accounts.get_user_by_email_and_password(email, printed_password(output))
   end
 
@@ -30,13 +30,14 @@ defmodule Liripip.ReleaseTest do
   end
 
   test "reset_password/1 replaces the password and ends sessions" do
-    user = user_fixture()
+    user = unconfirmed_user_fixture()
     session = Accounts.generate_user_session_token(user)
     output = capture_io(fn -> Release.reset_password(user.email) end)
 
     assert Accounts.get_user_by_email_and_password(user.email, printed_password(output))
     refute Accounts.get_user_by_email_and_password(user.email, valid_user_password())
     refute Accounts.get_user_by_session_token(session)
+    refute Liripip.Repo.reload(user).confirmed_at
   end
 
   test "reset_password/1 reports an unknown address" do

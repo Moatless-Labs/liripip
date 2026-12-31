@@ -28,6 +28,13 @@ defmodule Liripip.AccountsFixtures do
     user
   end
 
+  @doc """
+  A user who signed up but hasn't opened the link in the confirmation email.
+  """
+  def unconfirmed_user_fixture(attrs \\ %{}) do
+    attrs |> user_fixture() |> Ecto.Changeset.change(confirmed_at: nil) |> Liripip.Repo.update!()
+  end
+
   def user_scope_fixture do
     user = user_fixture()
     user_scope_fixture(user)

@@ -56,17 +56,20 @@ defmodule LiripipWeb.UserLive.ResetPassword do
 
   def handle_event("save", %{"user" => params}, socket) do
     # Checked again because the page may have been open since the token expired.
-    with %{} = user <- Accounts.get_user_by_reset_password_token(socket.assigns.token),
-         {:ok, {_user, expired_tokens}} <- Accounts.update_user_password(user, params) do
-      UserAuth.disconnect_sessions(expired_tokens)
+    case Accounts.reset_user_password(socket.assigns.token, params) do
+      {:ok, {_user, expired_tokens}} ->
+        UserAuth.disconnect_sessions(expired_tokens)
 
-      {:noreply,
-       socket
-       |> put_flash(:info, "Password saved. Log in with your new password.")
-       |> push_navigate(to: ~p"/users/log-in")}
-    else
-      nil -> {:noreply, reject_token(socket)}
-      {:error, changeset} -> {:noreply, assign(socket, form: to_form(changeset))}
+        {:noreply,
+         socket
+         |> put_flash(:info, "Password saved. Log in with your new password.")
+         |> push_navigate(to: ~p"/users/log-in")}
+
+      {:error, :invalid_token} ->
+        {:noreply, reject_token(socket)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, form: to_form(changeset))}
     end
   end
 

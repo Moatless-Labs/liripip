@@ -135,7 +135,7 @@ defmodule Liripip.Accounts do
          {:ok, _} <-
            %User{} |> change_user_registration(attrs) |> Ecto.Changeset.apply_action(:insert),
          :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
-         {:ok, user} <- create_user(attrs, timezone) do
+         {:ok, user} <- attrs |> new_user_changeset(timezone) |> Repo.insert() do
       # Trying to log in before having an account shouldn't keep the owner out
       RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
       {:ok, user}
@@ -143,14 +143,15 @@ defmodule Liripip.Accounts do
   end
 
   @doc """
-  Creates a user whether or not public signup is on. For administrators.
+  Creates a user whether or not public signup is on. For administrators, who
+  are trusted to know whose email it is.
   """
-  def create_user(attrs, timezone \\ nil) do
-    timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
+  def create_user(attrs, timezone \\ nil),
+    do: attrs |> new_user_changeset(timezone) |> User.confirm_changeset() |> Repo.insert()
 
-    %User{timezone: timezone}
-    |> User.registration_changeset(attrs)
-    |> Repo.insert()
+  defp new_user_changeset(attrs, timezone) do
+    timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
+    User.registration_changeset(%User{timezone: timezone}, attrs)
   end
 
   @doc """
@@ -194,7 +195,8 @@ defmodule Liripip.Accounts do
   @doc """
   Updates the user email using the given token.
 
-  If the token matches, the user email is updated and the token is deleted.
+  If the token matches, the user email is updated and the token is deleted. The
+  token was sent to the new email, so that is confirmed as well.
   """
   def update_user_email(user, token) do
     context = "change:#{user.email}"
@@ -202,7 +204,11 @@ defmodule Liripip.Accounts do
     Repo.transact(fn ->
       with {:ok, query} <- UserToken.verify_change_email_token_query(token, context),
            %UserToken{sent_to: email} <- Repo.one(query),
-           {:ok, user} <- Repo.update(User.email_changeset(user, %{email: email})),
+           {:ok, user} <-
+             user
+             |> User.email_changeset(%{email: email})
+             |> User.confirm_changeset()
+             |> Repo.update(),
            {_count, _result} <-
              Repo.delete_all(from(UserToken, where: [user_id: ^user.id, context: ^context])) do
         {:ok, user}
@@ -302,6 +308,7 @@ defmodule Liripip.Accounts do
   defp update_user_email_without_confirmation(user, attrs) do
     user
     |> User.email_changeset(attrs)
+    |> Ecto.Changeset.put_change(:confirmed_at, nil)
     |> Repo.update()
   end
 
@@ -334,12 +341,29 @@ defmodule Liripip.Accounts do
       {:error, %Ecto.Changeset{}}
 
   """
-  def update_user_password(user, attrs) do
-    with {:ok, _} = result <-
-           user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
+  def update_user_password(user, attrs),
+    do: user |> User.password_changeset(attrs) |> save_password()
+
+  defp save_password(changeset) do
+    with {:ok, {user, _expired_tokens}} = result <- update_user_and_delete_all_tokens(changeset) do
       # Failed attempts at the old password shouldn't keep the owner out
       RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
       result
+    end
+  end
+
+  @doc """
+  Sets a new password with an emailed token, which also confirms the email.
+
+  Returns the same as `update_user_password/2`, or `{:error, :invalid_token}`.
+  """
+  def reset_user_password(token, attrs) do
+    case get_user_by_reset_password_token(token) do
+      nil ->
+        {:error, :invalid_token}
+
+      user ->
+        user |> User.password_changeset(attrs) |> User.confirm_changeset() |> save_password()
     end
   end
 
@@ -396,7 +420,7 @@ defmodule Liripip.Accounts do
   @doc """
   Gets the user a password reset token was sent to, or `nil` if it is not valid.
 
-  Pass that user to `update_user_password/2`, which also expires the token.
+  The token is used up by `reset_user_password/2`.
   """
   def get_user_by_reset_password_token(token) do
     case UserToken.verify_reset_password_token_query(token) do

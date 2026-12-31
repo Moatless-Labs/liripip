@@ -270,7 +270,7 @@ defmodule Liripip.AccountsTest do
 
   describe "update_user_email/2" do
     setup do
-      user = user_fixture()
+      user = unconfirmed_user_fixture()
       email = unique_user_email()
 
       token =
@@ -286,6 +286,7 @@ defmodule Liripip.AccountsTest do
       changed_user = Repo.get!(User, user.id)
       assert changed_user.email != user.email
       assert changed_user.email == email
+      assert changed_user.confirmed_at
       refute Repo.get_by(UserToken, user_id: user.id)
     end
 
@@ -421,6 +422,29 @@ defmodule Liripip.AccountsTest do
         })
 
       refute Repo.get_by(UserToken, user_id: user.id)
+    end
+  end
+
+  describe "reset_user_password/2" do
+    setup do
+      user = unconfirmed_user_fixture()
+
+      token =
+        extract_user_token(&Accounts.deliver_user_reset_password_instructions(user, &1))
+
+      %{user: user, token: token}
+    end
+
+    test "changes the password and confirms the email, once", %{user: user, token: token} do
+      attrs = %{password: "a brand new one"}
+      assert {:ok, {%{confirmed_at: %DateTime{}}, _}} = Accounts.reset_user_password(token, attrs)
+      assert Accounts.get_user_by_email_and_password(user.email, "a brand new one")
+      assert Accounts.reset_user_password(token, attrs) == {:error, :invalid_token}
+    end
+
+    test "confirms nothing when the password is refused", %{user: user, token: token} do
+      assert {:error, %Ecto.Changeset{}} = Accounts.reset_user_password(token, %{password: "x"})
+      refute Repo.reload(user).confirmed_at
     end
   end
 
