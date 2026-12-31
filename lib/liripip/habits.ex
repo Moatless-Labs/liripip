@@ -420,8 +420,19 @@ defmodule Liripip.Habits do
     authorize!(scope, group)
 
     Repo.transact(fn ->
-      # Locked, so that two moves at the same time don't mix
-      ids = Repo.all(from g in groups_query(scope), select: g.id, lock: "FOR NO KEY UPDATE")
+      # Locked, so that two moves at the same time don't mix. Sorted only
+      # afterwards, because Postgres sorts before it waits for a lock and would
+      # return the order from before the other move.
+      ids =
+        from(g in Group,
+          where: g.user_id == ^scope.user.id,
+          order_by: g.id,
+          select: {g.position, g.id},
+          lock: "FOR NO KEY UPDATE"
+        )
+        |> Repo.all()
+        |> Enum.sort()
+        |> Enum.map(fn {_position, id} -> id end)
 
       if index = Enum.find_index(ids, &(&1 == group.id)) do
         new_index =
