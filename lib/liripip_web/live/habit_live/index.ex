@@ -64,7 +64,7 @@ defmodule LiripipWeb.HabitLive.Index do
         }
       </script>
 
-      <ul :if={@habits != []} id="habits" class="tiles">
+      <ul :if={@habits != []} id="habits" class="tiles" phx-hook=".Tiles">
         <.tile_slot
           :for={habit <- @habits}
           :key={habit.id}
@@ -75,6 +75,23 @@ defmodule LiripipWeb.HabitLive.Index do
           today={@today}
         />
       </ul>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Tiles">
+        // A tile that only moves isn't updated itself, so its open details need
+        // to be told. Other updates must not reach them: see keepInView.
+        export default {
+          mounted() { this.order = this.currentOrder() },
+          updated() {
+            const order = this.currentOrder()
+            if (order === this.order) return
+            this.order = order
+            this.el.querySelector(".is-pinned")?.dispatchEvent(new Event("tile:moved"))
+          },
+          currentOrder() {
+            return Array.from(this.el.children, (tile) => tile.id).join()
+          }
+        }
+      </script>
 
       <p :if={@any_archived?} class="mt-6">
         <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
