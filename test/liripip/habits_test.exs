@@ -5,7 +5,7 @@ defmodule Liripip.HabitsTest do
   import Liripip.HabitsFixtures
 
   alias Liripip.Habits
-  alias Liripip.Habits.{Completion, Habit, PastInterval}
+  alias Liripip.Habits.{ArchivePeriod, Completion, Habit, PastInterval}
 
   setup do
     scope = user_scope_fixture()
@@ -291,6 +291,23 @@ defmodule Liripip.HabitsTest do
 
       {:ok, restored} = Habits.restore_habit(scope, archived)
       assert {:ok, _} = Habits.complete_habit(scope, restored)
+    end
+
+    test "remember how long the habit was away", %{scope: scope, today: today} do
+      habit = habit_fixture(scope)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      {:ok, _} = Habits.restore_habit(scope, habit)
+      assert Repo.all(ArchivePeriod) == []
+
+      since = DateTime.add(DateTime.utc_now(:second), -30, :day)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      Repo.update_all(Habit, set: [archived_at: since])
+      # Archiving again from another tab doesn't start over
+      assert {:ok, %{archived_at: ^since}} = Habits.archive_habit(scope, habit)
+
+      for _ <- 1..2, do: assert({:ok, %{archived_at: nil}} = Habits.restore_habit(scope, habit))
+      assert [%{archived_on: archived_on, restored_on: ^today}] = Repo.all(ArchivePeriod)
+      assert archived_on == Date.add(today, -30)
     end
 
     test "say when the habit is gone", %{scope: scope} do

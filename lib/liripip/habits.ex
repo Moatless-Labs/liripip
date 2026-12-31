@@ -10,7 +10,7 @@ defmodule Liripip.Habits do
   import Ecto.Query, warn: false
 
   alias Liripip.Accounts.{Scope, User}
-  alias Liripip.Habits.{Completion, Group, Habit, PastInterval, Urgency}
+  alias Liripip.Habits.{ArchivePeriod, Completion, Group, Habit, PastInterval, Urgency}
   alias Liripip.Repo
 
   @doc """
@@ -27,7 +27,10 @@ defmodule Liripip.Habits do
   @doc """
   The current date where the user is.
   """
-  def today(%Scope{user: user}), do: user.timezone |> DateTime.now!() |> DateTime.to_date()
+  def today(%Scope{} = scope), do: local_date(DateTime.utc_now(), scope)
+
+  defp local_date(datetime, %Scope{user: user}),
+    do: datetime |> DateTime.shift_zone!(user.timezone) |> DateTime.to_date()
 
   @doc """
   Lists habits with their urgency on the given day, leaving out archived ones.
@@ -232,24 +235,52 @@ defmodule Liripip.Habits do
 
   Returns `{:error, :not_found}` if it no longer exists.
   """
-  def archive_habit(%Scope{} = scope, %Habit{} = habit),
-    do: set_archived_at(scope, habit, DateTime.utc_now(:second))
+  def archive_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      # Keeps the first time if another tab archived it already
+      archived_at = habit.archived_at || DateTime.utc_now(:second)
+      habit |> Ecto.Changeset.change(archived_at: archived_at) |> Repo.update()
+    end)
+  end
 
   @doc """
   Brings back an archived habit. It is due as if it had never been away.
 
-  Returns `{:error, :not_found}` if it no longer exists.
+  Remembers how long it was away, unless it is back on the same day. Returns
+  `{:error, :not_found}` if it no longer exists.
   """
-  def restore_habit(%Scope{} = scope, %Habit{} = habit), do: set_archived_at(scope, habit, nil)
+  def restore_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      remember_archive_period(scope, habit)
+      habit |> Ecto.Changeset.change(archived_at: nil) |> Repo.update()
+    end)
+  end
 
-  defp set_archived_at(scope, habit, archived_at) do
+  defp remember_archive_period(_scope, %Habit{archived_at: nil}), do: nil
+
+  defp remember_archive_period(scope, habit) do
+    archived_on = local_date(habit.archived_at, scope)
+    today = today(scope)
+
+    if Date.before?(archived_on, today),
+      do:
+        Repo.insert!(%ArchivePeriod{
+          habit_id: habit.id,
+          archived_on: archived_on,
+          restored_on: today
+        })
+  end
+
+  defp update_locked(scope, habit, update) do
     authorize!(scope, habit)
-    query = from h in Habit, where: h.id == ^habit.id, select: h
 
-    case Repo.update_all(query, set: [archived_at: archived_at]) do
-      {1, [habit]} -> tap_ok({:ok, habit}, scope)
-      {0, []} -> {:error, :not_found}
-    end
+    Repo.transact(fn ->
+      case Repo.one(from h in Habit, where: h.id == ^habit.id, lock: "FOR UPDATE") do
+        nil -> {:error, :not_found}
+        habit -> update.(habit)
+      end
+    end)
+    |> tap_ok(scope)
   end
 
   @doc """
