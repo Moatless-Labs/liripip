@@ -294,7 +294,7 @@ defmodule Liripip.HabitsTest do
     end
 
     test "remember how long the habit was away", %{scope: scope, today: today} do
-      habit = habit_fixture(scope)
+      habit = habit_fixture(scope, days_ago: 40)
       {:ok, _} = Habits.archive_habit(scope, habit)
       {:ok, _} = Habits.restore_habit(scope, habit)
       assert Repo.all(ArchivePeriod) == []

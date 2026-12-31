@@ -286,8 +286,11 @@ defmodule Liripip.Habits do
   defp remember_archive_period(_scope, %Habit{archived_at: nil}), do: nil
 
   defp remember_archive_period(scope, habit) do
-    archived_on = local_date(habit.archived_at, scope)
     today = today(scope)
+    last = from c in Completion, where: c.habit_id == ^habit.id, select: max(c.completed_on)
+    # In another timezone than back then this can come out as a day before the
+    # last completion, which can't be: archived habits aren't done
+    archived_on = Enum.max([local_date(habit.archived_at, scope), Repo.one(last)], Date)
 
     if Date.before?(archived_on, today),
       do:

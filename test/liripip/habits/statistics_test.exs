@@ -99,6 +99,22 @@ defmodule Liripip.Habits.StatisticsTest do
       assert Habits.get_statistics(scope, habit.id, today).summary.on_time == 1
     end
 
+    test "moving to another timezone doesn't archive a finished gap", %{scope: scope} do
+      habit = habit_fixture(scope, last_completed_on: ~D[2026-01-01])
+      {:ok, _} = Habits.complete_habit(scope, habit, %{completed_on: ~D[2026-01-10]})
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      # The morning of January 10 in Tokyo, but still January 9 in Los Angeles
+      Repo.update_all(Habit, set: [archived_at: ~U[2026-01-09 23:00:00Z]])
+      {:ok, _} = Habits.restore_habit(in_timezone(scope, "America/Los_Angeles"), habit)
+
+      assert [%{archived_on: ~D[2026-01-10]}] = Repo.all(ArchivePeriod)
+      {:ok, _} = Habits.complete_habit(scope, habit)
+      statistics = Habits.get_statistics(scope, habit.id, Habits.today(scope))
+      assert [%{archived?: true}, %{archived?: false}] = statistics.gaps
+    end
+
+    defp in_timezone(scope, timezone), do: put_in(scope.user.timezone, timezone)
+
     test "count_completions_by_month/2 covers a year", %{scope: scope} do
       today = ~D[2026-12-31]
       assert Habits.count_completions_by_month(scope, today) |> Enum.all?(&(elem(&1, 1) == 0))
