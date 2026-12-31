@@ -65,6 +65,38 @@ defmodule LiripipWeb.UserSessionControllerTest do
     end
   end
 
+  describe "too many failed logins" do
+    setup %{conn: conn, user: user} do
+      for _ <- 1..10, do: log_in(conn, user, "wrong")
+      :ok
+    end
+
+    defp log_in(conn, user, password) do
+      post(conn, ~p"/users/log-in", %{"user" => %{"email" => user.email, "password" => password}})
+    end
+
+    test "are refused with the time to wait", %{conn: conn, user: user} do
+      conn = log_in(conn, user, valid_user_password())
+      assert html_response(conn, 429) =~ "Try again in 5 minutes."
+      assert [seconds] = get_resp_header(conn, "retry-after")
+      assert String.to_integer(seconds) in 295..300
+      refute get_session(conn, :user_token)
+    end
+
+    test "don't get in the way of changing the password when logged in", context do
+      %{conn: conn, user: user} = context
+      password = "a brand new one"
+
+      conn =
+        conn
+        |> log_in_user(user)
+        |> post(~p"/users/update-password", %{"user" => %{"password" => password}})
+
+      assert redirected_to(conn) == ~p"/users/settings"
+      assert get_session(conn, :user_token)
+    end
+  end
+
   describe "DELETE /users/log-out" do
     test "logs the user out", %{conn: conn, user: user} do
       conn = conn |> log_in_user(user) |> delete(~p"/users/log-out")

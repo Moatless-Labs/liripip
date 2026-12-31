@@ -48,40 +48,126 @@ defmodule Liripip.AccountsTest do
     end
   end
 
-  describe "register_user/1" do
+  describe "log_in/3" do
+    setup do
+      %{user: user_fixture(), visitor: make_ref()}
+    end
+
+    defp fail(email, visitor, times) do
+      for _ <- 1..times, do: Accounts.log_in(email, "wrong", visitor)
+      Accounts.log_in(email, "wrong", visitor)
+    end
+
+    test "returns the user or says the credentials are wrong", %{user: user, visitor: visitor} do
+      assert {:ok, %{id: id}} = Accounts.log_in(user.email, valid_user_password(), visitor)
+      assert id == user.id
+      assert {:error, :invalid_credentials} = Accounts.log_in(user.email, "wrong", visitor)
+    end
+
+    test "refuses an account after 10 failures, from anywhere", %{user: user, visitor: visitor} do
+      assert {:error, :invalid_credentials} = fail(user.email, visitor, 9)
+      email = String.upcase(user.email)
+
+      assert {:error, {:rate_limited, seconds}} =
+               Accounts.log_in(email, valid_user_password(), make_ref())
+
+      assert seconds in 295..300
+
+      # Other accounts are not affected
+      other = user_fixture()
+      assert {:ok, _} = Accounts.log_in(other.email, valid_user_password(), visitor)
+    end
+
+    test "treats emails without an account the same" do
+      assert {:error, {:rate_limited, _}} = fail(unique_user_email(), make_ref(), 10)
+    end
+
+    test "refuses a visitor after 50 logins to any account", %{user: user, visitor: visitor} do
+      for _ <- 1..50, do: Accounts.log_in(unique_user_email(), "wrong", visitor)
+
+      assert {:error, {:rate_limited, _}} =
+               Accounts.log_in(user.email, valid_user_password(), visitor)
+
+      assert {:ok, _} = Accounts.log_in(user.email, valid_user_password(), make_ref())
+    end
+
+    test "forgets an account's failures after a success", %{user: user, visitor: visitor} do
+      fail(user.email, visitor, 8)
+      assert {:ok, _} = Accounts.log_in(user.email, valid_user_password(), visitor)
+      assert {:error, :invalid_credentials} = fail(user.email, visitor, 8)
+    end
+
+    test "allows the owner in again after a password change", %{user: user, visitor: visitor} do
+      fail(user.email, visitor, 10)
+      {:ok, _} = Accounts.update_user_password(user, %{password: "a brand new one"})
+      assert {:ok, _} = Accounts.log_in(user.email, "a brand new one", visitor)
+    end
+  end
+
+  describe "register_user/3" do
+    test "refuses a visitor after 10 signups" do
+      visitor = make_ref()
+
+      for _ <- 1..10,
+          do: {:ok, _} = Accounts.register_user(valid_user_attributes(), nil, visitor)
+
+      attrs = valid_user_attributes()
+      assert {:error, {:rate_limited, seconds}} = Accounts.register_user(attrs, nil, visitor)
+      assert seconds in 3595..3600
+      refute Accounts.get_user_by_email(attrs.email)
+      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+    end
+
+    test "counts taken emails but not incomplete forms" do
+      visitor = make_ref()
+      taken = valid_user_attributes(email: user_fixture().email)
+
+      for _ <- 1..11 do
+        assert {:error, %Ecto.Changeset{}} =
+                 Accounts.register_user(%{email: "x", password: "short"}, nil, visitor)
+      end
+
+      for _ <- 1..10,
+          do: {:error, %Ecto.Changeset{}} = Accounts.register_user(taken, nil, visitor)
+
+      assert {:error, {:rate_limited, _}} = Accounts.register_user(taken, nil, visitor)
+    end
+  end
+
+  describe "create_user/2" do
     test "requires email to be set" do
-      {:error, changeset} = Accounts.register_user(%{})
+      {:error, changeset} = Accounts.create_user(%{})
 
       assert %{email: ["can't be blank"]} = errors_on(changeset)
     end
 
     test "validates email when given" do
-      {:error, changeset} = Accounts.register_user(%{email: "not valid"})
+      {:error, changeset} = Accounts.create_user(%{email: "not valid"})
 
       assert %{email: ["must have the @ sign and no spaces"]} = errors_on(changeset)
     end
 
     test "validates maximum values for email for security" do
       too_long = String.duplicate("db", 100)
-      {:error, changeset} = Accounts.register_user(%{email: too_long})
+      {:error, changeset} = Accounts.create_user(%{email: too_long})
       assert "should be at most 160 character(s)" in errors_on(changeset).email
     end
 
     test "validates email uniqueness" do
       %{email: email} = user_fixture()
-      {:error, changeset} = Accounts.register_user(%{email: email})
+      {:error, changeset} = Accounts.create_user(%{email: email})
       assert "has already been taken" in errors_on(changeset).email
 
       # Now try with the uppercased email too, to check that email case is ignored.
-      {:error, changeset} = Accounts.register_user(%{email: String.upcase(email)})
+      {:error, changeset} = Accounts.create_user(%{email: String.upcase(email)})
       assert "has already been taken" in errors_on(changeset).email
     end
 
     test "requires a password of reasonable length" do
-      {:error, changeset} = Accounts.register_user(%{email: unique_user_email()})
+      {:error, changeset} = Accounts.create_user(%{email: unique_user_email()})
       assert %{password: ["can't be blank"]} = errors_on(changeset)
 
-      {:error, changeset} = Accounts.register_user(valid_user_attributes(password: "short"))
+      {:error, changeset} = Accounts.create_user(valid_user_attributes(password: "short"))
       assert %{password: ["should be at least 12 character(s)"]} = errors_on(changeset)
     end
 
@@ -93,13 +179,13 @@ defmodule Liripip.AccountsTest do
             # Some browsers report older names
             {"Asia/Calcutta", "Asia/Calcutta"}
           ] do
-        assert {:ok, %{timezone: ^saved}} = Accounts.register_user(valid_user_attributes(), given)
+        assert {:ok, %{timezone: ^saved}} = Accounts.create_user(valid_user_attributes(), given)
       end
     end
 
     test "registers users with a hashed password" do
       email = unique_user_email()
-      {:ok, user} = Accounts.register_user(valid_user_attributes(email: email))
+      {:ok, user} = Accounts.create_user(valid_user_attributes(email: email))
       assert user.email == email
       assert is_binary(user.hashed_password)
       assert is_nil(user.password)

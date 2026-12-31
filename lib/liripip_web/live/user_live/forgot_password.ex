@@ -2,6 +2,7 @@ defmodule LiripipWeb.UserLive.ForgotPassword do
   use LiripipWeb, :live_view
 
   alias Liripip.Accounts
+  alias LiripipWeb.Visitor
 
   @impl true
   def render(assigns) do
@@ -47,24 +48,18 @@ defmodule LiripipWeb.UserLive.ForgotPassword do
     {:ok,
      assign(socket,
        form: to_form(%{"email" => nil}, as: "user"),
-       mail_enabled: Accounts.mail_enabled?()
+       mail_enabled: Accounts.mail_enabled?(),
+       visitor: Visitor.id(socket)
      )}
   end
 
   @impl true
   def handle_event("send", %{"user" => %{"email" => email}}, socket) do
-    user = Accounts.mail_enabled?() && Accounts.get_user_by_email(email)
-
-    if user do
-      # Sent in the background so that neither the response time nor a mail
-      # failure reveals whether the address has an account.
-      Task.Supervisor.start_child(Liripip.TaskSupervisor, fn ->
-        Accounts.deliver_user_reset_password_instructions(
-          user,
-          &url(~p"/users/reset-password/#{&1}")
-        )
-      end)
-    end
+    Accounts.request_password_reset(
+      email,
+      socket.assigns.visitor,
+      &url(~p"/users/reset-password/#{&1}")
+    )
 
     {:noreply,
      socket

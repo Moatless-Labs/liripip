@@ -33,7 +33,18 @@ defmodule LiripipWeb.ConnCase do
 
   setup tags do
     Liripip.DataCase.setup_sandbox(tags)
-    {:ok, conn: Phoenix.ConnTest.build_conn()}
+    {:ok, conn: build_visitor()}
+  end
+
+  @doc """
+  A connection from an address of its own, so that tests don't use up each
+  other's attempts at logging in.
+  """
+  def build_visitor do
+    n = System.unique_integer([:positive])
+    address = {10, n |> div(65_536) |> rem(256), n |> div(256) |> rem(256), rem(n, 256)}
+    peer_data = %{address: address, port: 1234, ssl_cert: nil}
+    Plug.Test.put_peer_data(Phoenix.ConnTest.build_conn(), peer_data)
   end
 
   @doc """

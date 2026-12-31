@@ -4,9 +4,18 @@ defmodule Liripip.Accounts do
   """
 
   import Ecto.Query, warn: false
+  alias Liripip.RateLimit
   alias Liripip.Repo
 
   alias Liripip.Accounts.{User, UserToken, UserNotifier}
+
+  # How many attempts are allowed, and the time in which they count.
+  # Keep "Limits on repeated attempts" in README.md up to date.
+  @failed_logins_per_account {10, :timer.minutes(5)}
+  @logins_per_visitor {50, :timer.minutes(5)}
+  @signups_per_visitor {10, :timer.hours(1)}
+  @password_resets_per_email {3, :timer.hours(1)}
+  @password_resets_per_visitor {20, :timer.hours(1)}
 
   ## Database getters
 
@@ -45,6 +54,35 @@ defmodule Liripip.Accounts do
   end
 
   @doc """
+  Checks an email and password for someone who wants to log in.
+
+  `visitor` is any term that identifies where the attempt comes from. Too many
+  logins by one visitor are refused, and so are too many failures for one
+  email. Emails without an account are treated the same, so a refusal doesn't
+  reveal which ones exist.
+  """
+  def log_in(email, password, visitor) when is_binary(email) and is_binary(password) do
+    by_visitor = {:log_in_visitor, visitor}
+    by_account = log_in_account_key(email)
+
+    # The visitor comes first, so that one who is refused can't go on to use up
+    # the attempts of other people's accounts
+    with :ok <- RateLimit.attempt(by_visitor, @logins_per_visitor),
+         :ok <- RateLimit.attempt(by_account, @failed_logins_per_account) do
+      if user = get_user_by_email_and_password(email, password) do
+        RateLimit.reset(by_account, @failed_logins_per_account)
+        {:ok, user}
+      else
+        {:error, :invalid_credentials}
+      end
+    end
+  end
+
+  # Emails are case-insensitive, and longer ones than this can't have an account
+  defp log_in_account_key(email), do: {:log_in_account, normalize_email(email)}
+  defp normalize_email(email), do: email |> String.slice(0, 160) |> String.downcase()
+
+  @doc """
   Gets a single user.
 
   Raises `Ecto.NoResultsError` if the User does not exist.
@@ -73,17 +111,32 @@ defmodule Liripip.Accounts do
   A `timezone` that is missing or unknown becomes UTC: it is detected by the
   browser, so the person signing up could not fix an error about it.
 
+  `visitor` is any term that identifies where the signup comes from, for
+  limiting how many there can be.
+
   ## Examples
 
-      iex> register_user(%{field: value})
+      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor)
       {:ok, %User{}}
 
-      iex> register_user(%{field: bad_value})
+      iex> register_user(%{field: bad_value}, nil, visitor)
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs, timezone \\ nil) do
-    if signup_enabled?(), do: create_user(attrs, timezone), else: {:error, :signup_disabled}
+  def register_user(attrs, timezone, visitor) do
+    cond do
+      not signup_enabled?() ->
+        {:error, :signup_disabled}
+
+      # Correcting mistakes in the form doesn't use up attempts. Trying an
+      # email that is taken does, since the answer reveals who has an account.
+      not change_user_registration(%User{}, attrs).valid? ->
+        create_user(attrs, timezone)
+
+      true ->
+        with :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
+             do: create_user(attrs, timezone)
+    end
   end
 
   @doc """
@@ -216,9 +269,45 @@ defmodule Liripip.Accounts do
 
   """
   def update_user_password(user, attrs) do
-    user
-    |> User.password_changeset(attrs)
-    |> update_user_and_delete_all_tokens()
+    with {:ok, _} = result <-
+           user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
+      # Failed attempts at the old password shouldn't keep the owner out
+      RateLimit.reset(log_in_account_key(user.email), @failed_logins_per_account)
+      result
+    end
+  end
+
+  @doc ~S"""
+  Emails a link for choosing a new password, if the email has an account.
+
+  Always returns `:ok`, also when there is no account or when there were too
+  many requests from the `visitor` or for the email. Telling them apart would
+  reveal who has an account, or that someone else asked for a link.
+
+  ## Examples
+
+      iex> request_password_reset(email, visitor, &url(~p"/users/reset-password/#{&1}"))
+      :ok
+
+  """
+  def request_password_reset(email, visitor, reset_password_url_fun) when is_binary(email) do
+    with true <- mail_enabled?(),
+         :ok <-
+           RateLimit.attempt({:password_reset_visitor, visitor}, @password_resets_per_visitor),
+         :ok <-
+           RateLimit.attempt(
+             {:password_reset_email, normalize_email(email)},
+             @password_resets_per_email
+           ),
+         %User{} = user <- get_user_by_email(email) do
+      # Sent in the background so that neither the response time nor a mail
+      # failure reveals whether the address has an account.
+      Task.Supervisor.start_child(Liripip.TaskSupervisor, fn ->
+        deliver_user_reset_password_instructions(user, reset_password_url_fun)
+      end)
+    end
+
+    :ok
   end
 
   @doc ~S"""

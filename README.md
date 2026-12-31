@@ -37,6 +37,25 @@ set `PHX_HOST` to your domain and put a reverse proxy with HTTPS in front that
 sets the `X-Forwarded-Proto` header and passes WebSockets through. Plain HTTP
 only works on `localhost`.
 
+#### Behind a reverse proxy
+
+Set `LIRIPIP_TRUSTED_PROXIES=1` when there is a reverse proxy in front.
+Liripip limits how often each visitor can try to log in, and without this
+setting it takes the proxy for a single visitor, so one person's mistakes can
+lock everyone out.
+
+The proxy must add the visitor's address to the end of the `X-Forwarded-For`
+header, or replace the header with it. Caddy and Traefik do so by default. In
+nginx, add this next to `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+If requests pass through more than one proxy, such as a CDN and then nginx,
+set it to how many there are. Leave it at `0` when there is none: visitors
+could otherwise make up an address and avoid the limits.
+
 To upgrade, run `git pull` and the last command again. The database is in the
 `db` volume; back it up with:
 
@@ -55,6 +74,26 @@ docker compose exec app bin/liripip eval 'Liripip.Release.create_user("me@exampl
 docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@example.com")'
 ```
 
+### Limits on repeated attempts
+
+| What | Limit |
+| --- | --- |
+| Failed logins to one account | 10 in 5 minutes |
+| Logins by one visitor | 50 in 5 minutes |
+| Signups by one visitor | 10 in an hour |
+| Password reset emails to one address | 3 in an hour |
+| Password resets asked for by one visitor | 20 in an hour |
+
+The time runs from the first attempt. After too many, people are told how long
+is left.
+
+A visitor is one IPv4 address, or one IPv6 `/64` network. Logging in or
+choosing a new password clears the failed logins to that account. Password
+resets over the limit look like any other, but no email is sent.
+
+The counts are kept in memory. Restarting Liripip clears them, and several
+copies running side by side would each count on their own.
+
 ### Settings
 
 | Variable | Default | |
@@ -64,6 +103,7 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | `PHX_HOST` | `localhost` | The domain people visit |
 | `LIRIPIP_PORT` | `4000` | The port on this machine |
 | `LIRIPIP_SIGNUP_ENABLED` | `true` | Whether anyone can create an account |
+| `LIRIPIP_TRUSTED_PROXIES` | `0` | How many [reverse proxies](#behind-a-reverse-proxy) are in front |
 | `SMTP_HOST` | none | Turns on password resets by email |
 | `SMTP_PORT` | `587` | |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | |

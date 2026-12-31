@@ -41,7 +41,10 @@ defmodule LiripipWeb.UserLive.SignupDisabledTest do
 
   test "administrators can still create accounts" do
     disable_signup()
-    assert {:error, :signup_disabled} = Accounts.register_user(valid_user_attributes())
+
+    assert {:error, :signup_disabled} =
+             Accounts.register_user(valid_user_attributes(), nil, :visitor)
+
     assert {:ok, _user} = Accounts.create_user(valid_user_attributes())
   end
 end

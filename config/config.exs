@@ -50,6 +50,10 @@ config :liripip, Liripip.Mailer, adapter: Swoosh.Adapters.Local
 # Whether anyone can create an account. See LIRIPIP_SIGNUP_ENABLED in runtime.exs.
 config :liripip, :signup_enabled, true
 
+# How many reverse proxies to believe about a visitor's address. See
+# LIRIPIP_TRUSTED_PROXIES in runtime.exs.
+config :liripip, :trusted_proxies, 0
+
 # Email is optional. Production turns this off unless SMTP is configured.
 config :liripip, :mail_enabled, true
 config :liripip, :mail_from, "liripip@localhost"

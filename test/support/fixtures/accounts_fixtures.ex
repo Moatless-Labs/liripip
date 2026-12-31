@@ -23,7 +23,7 @@ defmodule Liripip.AccountsFixtures do
     {:ok, user} =
       attrs
       |> valid_user_attributes()
-      |> Accounts.register_user()
+      |> Accounts.create_user()
 
     user
   end

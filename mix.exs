@@ -61,6 +61,7 @@ defmodule Liripip.MixProject do
        depth: 1},
       {:swoosh, "~> 1.16"},
       {:gen_smtp, "~> 1.2"},
+      {:hammer, "~> 7.6"},
       {:tz, "~> 0.28"},
       {:req, "~> 0.5"},
       {:telemetry_metrics, "~> 1.0"},
