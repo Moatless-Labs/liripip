@@ -136,6 +136,12 @@ defmodule Liripip.AccountsTest do
       assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
     end
 
+    test "doesn't say that an email is taken without counting it" do
+      attrs = %{email: user_fixture().email, password: "short"}
+      assert {:error, changeset} = Accounts.register_user(attrs, nil, make_ref())
+      assert Map.keys(errors_on(changeset)) == [:password]
+    end
+
     test "counts taken emails but not incomplete forms" do
       visitor = make_ref()
       taken = valid_user_attributes(email: user_fixture().email)

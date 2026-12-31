@@ -126,18 +126,13 @@ defmodule Liripip.Accounts do
 
   """
   def register_user(attrs, timezone, visitor) do
-    cond do
-      not signup_enabled?() ->
-        {:error, :signup_disabled}
-
-      # Correcting mistakes in the form doesn't use up attempts. Trying an
-      # email that is taken does, since the answer reveals who has an account.
-      not change_user_registration(%User{}, attrs).valid? ->
-        create_user(attrs, timezone)
-
-      true ->
-        with :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
-             do: create_user(attrs, timezone)
+    # Correcting mistakes in the form doesn't use up attempts, so it must not
+    # tell whether the email is taken either.
+    with true <- signup_enabled?() || {:error, :signup_disabled},
+         {:ok, _} <-
+           %User{} |> change_user_registration(attrs) |> Ecto.Changeset.apply_action(:insert),
+         :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor) do
+      create_user(attrs, timezone)
     end
   end
 
