@@ -35,3 +35,6 @@ liripip-*.tar
 npm-debug.log
 /assets/node_modules/
 
+
+# Secrets for compose.yaml
+/.env

@@ -1,0 +1,41 @@
+# Runs Liripip with its own database. See "Host it yourself" in README.md.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Migrations run on every start, so an upgrade needs no extra step
+    command: ["sh", "-c", "/app/bin/migrate && exec /app/bin/server"]
+    # Only reachable from this machine; put an HTTPS proxy in front to share it
+    ports: ["127.0.0.1:${LIRIPIP_PORT:-4000}:4000"]
+    environment:
+      DATABASE_URL: ecto://liripip:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/liripip
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      LIRIPIP_SIGNUP_ENABLED: ${LIRIPIP_SIGNUP_ENABLED:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      MAIL_FROM: ${MAIL_FROM:-liripip@localhost}
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: liripip
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: liripip
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "liripip"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db:
