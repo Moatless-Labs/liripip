@@ -47,7 +47,8 @@ defmodule LiripipWeb.UserSessionController do
     conn
     |> put_session(:user_return_to, ~p"/users/settings")
     |> put_flash(:info, "Password updated successfully!")
-    |> UserAuth.log_in_user(user, user_params)
+    # The new session starts now, not when the old one did
+    |> UserAuth.log_in_user(%{user | authenticated_at: nil}, user_params)
   end
 
   def delete(conn, _params) do
