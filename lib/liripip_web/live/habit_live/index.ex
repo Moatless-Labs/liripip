@@ -143,7 +143,7 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
-    Habits.undo_completion(socket.assigns.current_scope, socket.assigns.undo.completion_id)
+    Habits.delete_completion(socket.assigns.current_scope, socket.assigns.undo.completion_id)
     {:noreply, assign(socket, undo: nil)}
   end
 

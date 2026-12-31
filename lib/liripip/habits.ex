@@ -141,36 +141,33 @@ defmodule Liripip.Habits do
   end
 
   @doc """
-  Removes a completion that was recorded by mistake.
+  Deletes a completion that was recorded by mistake, and returns it.
 
-  The only completion of a habit can't be removed, since the due date would
+  The only completion of a habit can't be deleted, since the due date would
   have nothing to count from.
   """
-  def undo_completion(%Scope{} = scope, completion_id) do
+  def delete_completion(%Scope{} = scope, completion_id) do
     Repo.transact(fn ->
-      # Locking the habit stops two undos from each leaving the other's completion
-      habit =
+      # Locking the habit stops two deletions from each leaving the other's completion
+      completion =
         Repo.one(
-          from h in Habit,
-            join: c in assoc(h, :completions),
+          from c in Completion,
+            join: h in assoc(c, :habit),
             where: h.user_id == ^scope.user.id and c.id == ^completion_id,
             lock: fragment("FOR UPDATE OF ?", h)
         )
 
       cond do
-        is_nil(habit) ->
-          {:error, :not_found}
-
-        Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit.id), :count) == 1 ->
-          {:error, :only_completion}
-
-        true ->
-          Repo.delete_all(from c in Completion, where: c.id == ^completion_id)
-          {:ok, habit}
+        is_nil(completion) -> {:error, :not_found}
+        only_completion?(completion) -> {:error, :only_completion}
+        true -> Repo.delete(completion, allow_stale: true)
       end
     end)
     |> tap_ok(scope)
   end
+
+  defp only_completion?(%Completion{habit_id: habit_id}),
+    do: Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit_id), :count) == 1
 
   defp authorize!(%Scope{user: %{id: user_id}}, %Habit{user_id: user_id}), do: :ok
 
