@@ -250,6 +250,8 @@ defmodule LiripipWeb.HabitLive.Components do
   The fields shared by the forms for new and existing habits.
   """
   attr :form, Phoenix.HTML.Form, required: true
+  attr :groups, :list, required: true
+  attr :new_group?, :boolean, required: true, doc: "whether to ask for the name of a new group"
 
   def habit_fields(assigns) do
     ~H"""
@@ -281,6 +283,24 @@ defmodule LiripipWeb.HabitLive.Components do
         />
       </div>
     </fieldset>
+    <.input
+      field={@form[:group_id]}
+      type="select"
+      label="Group"
+      value={if(@new_group?, do: "new", else: @form[:group_id].value)}
+      options={
+        [{"No group", ""}] ++ Enum.map(@groups, &{&1.name, &1.id}) ++ [{"New group\u2026", "new"}]
+      }
+    />
+    <.input
+      :if={@new_group?}
+      field={@form[:new_group_name]}
+      label="Name of the new group"
+      placeholder="Kitchen"
+      autocomplete="off"
+      maxlength="50"
+      required
+    />
     """
   end
 
