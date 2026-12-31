@@ -64,11 +64,10 @@ defmodule Liripip.Habits do
   @doc """
   Gets one habit with its urgency on the given day.
 
-  Raises `Ecto.NoResultsError` if it does not exist, is archived, or belongs to
-  someone else.
+  Returns `nil` if it does not exist, is archived, or belongs to someone else.
   """
-  def get_habit!(%Scope{} = scope, id, today) do
-    scope |> active_query() |> Repo.get!(id) |> put_urgency(today)
+  def get_habit(%Scope{} = scope, id, today) do
+    if habit = scope |> active_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
 
   defp active_query(scope),

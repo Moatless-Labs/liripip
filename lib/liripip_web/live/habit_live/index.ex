@@ -97,9 +97,14 @@ defmodule LiripipWeb.HabitLive.Index do
 
   defp apply_action(socket, :edit, %{"id" => id}) do
     scope = socket.assigns.current_scope
-    habit = Habits.get_habit!(scope, id, socket.assigns.today)
-    form = scope |> Habits.change_habit(habit) |> to_form()
-    assign(socket, form: form, habit: habit, pinned_id: nil)
+
+    if habit = Habits.get_habit(scope, id, socket.assigns.today) do
+      form = scope |> Habits.change_habit(habit) |> to_form()
+      assign(socket, form: form, habit: habit, pinned_id: nil)
+    else
+      # The browser's Back button leads here after a habit was edited and archived
+      socket |> put_not_found() |> push_patch(to: ~p"/")
+    end
   end
 
   defp apply_action(socket, :new, _params) do

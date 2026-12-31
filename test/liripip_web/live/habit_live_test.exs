@@ -358,6 +358,16 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, "#archived-link")
     end
 
+    test "going back to the edit form of an archived habit shows the tiles", context do
+      %{lv: lv, habit: habit} = context
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      render_patch(lv, ~p"/habits/#{habit}/edit")
+      assert_patch(lv, ~p"/")
+      assert render(lv) =~ "This habit was archived or deleted."
+      refute has_element?(lv, "#habit-form")
+      assert has_element?(lv, "#undo", "Archived: Call mom")
+    end
+
     test "archiving a habit that is gone says so", %{lv: lv, scope: scope, habit: habit} do
       {:ok, _} = Habits.delete_habit(scope, habit)
 
@@ -385,7 +395,9 @@ defmodule LiripipWeb.HabitLiveTest do
     test "other people's habits can't be reached", %{conn: conn, lv: lv} do
       theirs = habit_fixture(user_scope_fixture())
 
-      assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/habits/#{theirs}/edit") end
+      {:ok, lv2, html} = conn |> live(~p"/habits/#{theirs}/edit") |> follow_redirect(conn, ~p"/")
+      assert html =~ "This habit was archived or deleted."
+      refute has_element?(lv2, "#habit-form")
 
       render_click(lv, "delete", %{"id" => theirs.id})
       assert Liripip.Repo.reload(theirs)

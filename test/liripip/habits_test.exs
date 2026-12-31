@@ -12,7 +12,7 @@ defmodule Liripip.HabitsTest do
     %{scope: scope, today: Habits.today(scope)}
   end
 
-  defp reload(scope, habit), do: Habits.get_habit!(scope, habit.id, Habits.today(scope))
+  defp reload(scope, habit), do: Habits.get_habit(scope, habit.id, Habits.today(scope))
 
   test "today/1 is the date in the user's timezone" do
     # These two are always 25 hours apart, so never on the same date
@@ -144,7 +144,7 @@ defmodule Liripip.HabitsTest do
       assert Enum.map(Habits.list_habits(scope, today), & &1.id) == [other.id]
       assert [%{last_completed_on: last}] = Habits.list_archived_habits(scope)
       assert last == Date.add(today, -4)
-      assert_raise Ecto.NoResultsError, fn -> reload(scope, habit) end
+      refute reload(scope, habit)
 
       assert {:ok, %{archived_at: nil}} = Habits.restore_habit(scope, archived)
       assert Habits.list_archived_habits(scope) == []
@@ -197,7 +197,7 @@ defmodule Liripip.HabitsTest do
     habit = habit_fixture(owner, days_ago: 1)
     {:ok, completion} = Habits.complete_habit(owner, habit)
 
-    assert_raise Ecto.NoResultsError, fn -> Habits.get_habit!(scope, habit.id, today) end
+    refute Habits.get_habit(scope, habit.id, today)
     assert_raise FunctionClauseError, fn -> Habits.update_habit(scope, habit, %{name: "x"}) end
     assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
