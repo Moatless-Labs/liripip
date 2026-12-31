@@ -95,11 +95,14 @@ defmodule Liripip.Habits do
   Lists archived habits, the latest one to be archived first.
   """
   def list_archived_habits(%Scope{} = scope) do
+    today = today(scope)
+
     from([habit: h] in habits_query(scope),
       where: not is_nil(h.archived_at),
       order_by: [desc: h.archived_at, desc: h.id]
     )
     |> Repo.all()
+    |> Enum.map(&put_urgency(&1, today))
   end
 
   @doc """
@@ -121,6 +124,13 @@ defmodule Liripip.Habits do
   """
   def get_habit(%Scope{} = scope, id, today) do
     if habit = scope |> active_query() |> Repo.get(id), do: put_urgency(habit, today)
+  end
+
+  @doc """
+  Like `get_habit/3`, but also finds archived habits.
+  """
+  def get_active_or_archived_habit(%Scope{} = scope, id, today) do
+    if habit = scope |> habits_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
 
   defp active_query(scope),

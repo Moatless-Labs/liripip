@@ -6,9 +6,14 @@ defmodule LiripipWeb.API.FallbackController do
 
   alias LiripipWeb.Wait
 
+  # What the API calls some of the fields, see `LiripipWeb.API.HabitJSON`
+  @names %{last_completed_on: :last_done_on, completed_on: :done_on}
+
   def call(conn, {:error, %Ecto.Changeset{} = changeset}) do
     errors =
-      Ecto.Changeset.traverse_errors(changeset, &LiripipWeb.CoreComponents.translate_error/1)
+      changeset
+      |> Ecto.Changeset.traverse_errors(&LiripipWeb.CoreComponents.translate_error/1)
+      |> Map.new(fn {field, messages} -> {Map.get(@names, field, field), messages} end)
 
     conn |> put_status(:unprocessable_entity) |> json(%{errors: errors})
   end
@@ -21,6 +26,9 @@ defmodule LiripipWeb.API.FallbackController do
 
   def call(conn, {:error, :invalid_credentials}),
     do: respond(conn, :unauthorized, "Invalid email or password")
+
+  def call(conn, {:error, :archived}),
+    do: respond(conn, :conflict, "This habit is archived. Restore it first.")
 
   def call(conn, {:error, :not_found}), do: respond(conn, :not_found, "Not Found")
 

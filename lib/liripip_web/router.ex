@@ -31,6 +31,12 @@ defmodule LiripipWeb.Router do
       pipe_through :require_device
 
       delete "/tokens/current", TokenController, :delete
+
+      resources "/habits", HabitController, except: [:new, :edit]
+      post "/habits/:id/archive", HabitController, :archive
+      post "/habits/:id/restore", HabitController, :restore
+      put "/sort", HabitController, :sort
+      get "/groups", GroupController, :index
     end
 
     match :*, "/*path", ServerController, :not_found
