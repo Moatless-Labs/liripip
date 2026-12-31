@@ -53,6 +53,73 @@ defmodule LiripipWeb.GroupsTest do
     end
   end
 
+  describe "the groups page" do
+    test "is linked once there is a group", %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, ~p"/")
+      refute has_element?(lv, "#groups-link")
+      {:ok, empty, _html} = live(conn, ~p"/groups")
+      assert has_element?(empty, "#no-groups")
+
+      group_fixture(scope, "Kitchen")
+      group_fixture(user_scope_fixture(), "Not mine")
+      {:ok, lv, _html} = lv |> element("#groups-link") |> render_click() |> follow_redirect(conn)
+      assert texts(lv, "#groups h2") == ~w(Kitchen)
+    end
+
+    test "adds, renames and moves groups", %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, ~p"/groups")
+      for name <- ~w(Kitchen Health), do: submit(lv, "#add-form", name)
+      assert texts(lv, "#groups h2") == ~w(Kitchen Health)
+      assert submit(lv, "#add-form", "kitchen") =~ "You already have a group with this name."
+
+      [kitchen, health] = Habits.list_groups(scope)
+      lv |> element("#group-#{health.id} button", "Rename") |> render_click()
+      assert submit(lv, "#rename-form", "Kitchen") =~ "You already have a group with this name."
+      submit(lv, "#rename-form", "Body")
+      refute has_element?(lv, "#rename-form")
+
+      lv |> element("#move-down-#{kitchen.id}") |> render_click()
+      assert texts(lv, "#groups h2") == ~w(Body Kitchen)
+      assert has_element?(lv, "#moved", "Kitchen is now number 2 of 2.")
+      lv |> element("#move-down-#{kitchen.id}[aria-disabled=true]") |> render_click()
+      assert texts(lv, "#groups h2") == ~w(Body Kitchen)
+    end
+
+    test "deletes a group after saying what happens to its habits", context do
+      %{conn: conn, scope: scope} = context
+      group = group_fixture(scope, "Kitchen")
+      habit = habit_fixture(scope, group_id: group.id)
+      {:ok, _} = Habits.archive_habit(scope, habit_fixture(scope, group_id: group.id))
+      {:ok, lv, _html} = live(conn, ~p"/groups")
+      assert has_element?(lv, "#group-#{group.id}", "2 habits, 1 archived")
+
+      lv
+      |> element("#group-#{group.id} button[data-confirm*='2 habits stay']", "Delete")
+      |> render_click()
+
+      assert has_element?(lv, "#no-groups")
+      assert Liripip.Repo.reload(habit)
+    end
+
+    test "says when a group is gone, and ignores other people's", %{conn: conn, scope: scope} do
+      theirs = group_fixture(user_scope_fixture(), "Kitchen")
+      group = group_fixture(scope, "Kitchen")
+      {:ok, lv, _html} = live(conn, ~p"/groups")
+      lv |> element("#group-#{group.id} button", "Rename") |> render_click()
+      {:ok, _} = Habits.delete_group(scope, group)
+
+      assert render_submit(lv, "rename", %{"group" => %{"name" => "x"}}) =~
+               "This group was deleted."
+
+      assert render_click(lv, "edit", %{"id" => theirs.id}) =~ "This group was deleted."
+      render_click(lv, "move", %{"id" => theirs.id, "direction" => "up"})
+      render_click(lv, "delete", %{"id" => theirs.id})
+      assert Liripip.Repo.reload(theirs).name == "Kitchen"
+    end
+  end
+
+  defp submit(lv, form, name), do: lv |> form(form, group: %{name: name}) |> render_submit()
+
   defp texts(lv, selector) do
     lv
     |> render()

@@ -109,8 +109,16 @@ defmodule LiripipWeb.HabitLive.Index do
         }
       </script>
 
-      <p :if={@any_archived?} class="mt-6">
-        <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
+      <p :if={@groups != [] or @any_archived?} class="mt-6 flex gap-5">
+        <.link :if={@groups != []} id="groups-link" navigate={~p"/groups"} class="underline">
+          Groups
+        </.link>
+        <.link
+          :if={@any_archived?}
+          id="archived-link"
+          navigate={~p"/habits/archived"}
+          class="underline"
+        >
           Archived habits
         </.link>
       </p>
