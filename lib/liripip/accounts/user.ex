@@ -9,6 +9,11 @@ defmodule Liripip.Accounts.User do
     field :timezone, :string, default: "Etc/UTC"
     # When it was shown that the email belongs to the user, if it was
     field :confirmed_at, :utc_datetime
+    # The order to list habits in, see `Liripip.Habits.list_habits/3`
+    field :habit_sort, Ecto.Enum,
+      values: [:urgency, :due_date, :name, :last_done],
+      default: :urgency
+
     field :authenticated_at, :utc_datetime, virtual: true
 
     timestamps(type: :utc_datetime)

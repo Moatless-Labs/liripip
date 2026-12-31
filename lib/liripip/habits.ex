@@ -9,7 +9,7 @@ defmodule Liripip.Habits do
 
   import Ecto.Query, warn: false
 
-  alias Liripip.Accounts.Scope
+  alias Liripip.Accounts.{Scope, User}
   alias Liripip.Habits.{Completion, Habit, Urgency}
   alias Liripip.Repo
 
@@ -30,18 +30,49 @@ defmodule Liripip.Habits do
   def today(%Scope{user: user}), do: user.timezone |> DateTime.now!() |> DateTime.to_date()
 
   @doc """
-  Lists habits with their urgency on the given day, most urgent first.
+  Lists habits with their urgency on the given day, leaving out archived ones.
 
-  Leaves out archived habits.
+  They can be sorted by:
+
+    * `:urgency` - the largest share of the interval passed first
+    * `:due_date` - the earliest first
+    * `:name` - from A to Z, ignoring case
+    * `:last_done` - the longest ago first
   """
-  def list_habits(%Scope{} = scope, today) do
+  def list_habits(%Scope{} = scope, today, sort \\ :urgency) do
     scope
     |> active_query()
     |> Repo.all()
     |> Enum.map(&put_urgency(&1, today))
-    |> Enum.sort_by(
-      &{-&1.urgency.progress, &1.urgency.days_left, String.downcase(&1.name), &1.id}
-    )
+    |> Enum.sort_by(&{sort_key(&1, sort), urgency_key(&1)})
+  end
+
+  defp sort_key(_habit, :urgency), do: nil
+  defp sort_key(habit, :due_date), do: habit.urgency.days_left
+  defp sort_key(habit, :name), do: String.downcase(habit.name)
+  defp sort_key(habit, :last_done), do: Date.to_gregorian_days(habit.last_completed_on)
+
+  # Also breaks ties in the other orders. Ends with the id, so that no two
+  # habits are equal.
+  defp urgency_key(%Habit{urgency: urgency} = habit),
+    do: {-urgency.progress, urgency.days_left, String.downcase(habit.name), habit.id}
+
+  @doc """
+  The order the user chose for their habits.
+
+  Read from the database, because the user in the scope may be from before it
+  was changed on another device.
+  """
+  def get_sort(%Scope{user: user}),
+    do: Repo.one!(from u in User, where: u.id == ^user.id, select: u.habit_sort)
+
+  @doc """
+  Saves the order for the user's habits. An unknown one becomes `:urgency`.
+  """
+  def put_sort(%Scope{user: user} = scope, sort) do
+    sort = User |> Ecto.Enum.values(:habit_sort) |> Enum.find(:urgency, &(to_string(&1) == sort))
+    Repo.update_all(from(u in User, where: u.id == ^user.id), set: [habit_sort: sort])
+    tap_ok({:ok, sort}, scope)
   end
 
   @doc """

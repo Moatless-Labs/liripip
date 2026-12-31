@@ -21,7 +21,7 @@ defmodule Liripip.HabitsTest do
     assert Date.after?(Habits.today(ahead), Habits.today(behind))
   end
 
-  describe "list_habits/2" do
+  describe "list_habits/3" do
     test "puts the largest share of the interval first", %{scope: scope, today: today} do
       habit_fixture(scope, name: "fresh")
       habit_fixture(scope, name: "overdue", days_ago: 12)
@@ -33,9 +33,57 @@ defmodule Liripip.HabitsTest do
                ~w(overdue halfway yearly fresh)
     end
 
+    test "sorts by due date, name or last done", %{scope: scope, today: today} do
+      habit_fixture(scope, name: "banana", days_ago: 3)
+      habit_fixture(scope, name: "Cherry", days_ago: 9, interval_count: 30)
+      habit_fixture(scope, name: "apple", days_ago: 1, interval_count: 2)
+      sorted = fn sort -> Enum.map(Habits.list_habits(scope, today, sort), & &1.name) end
+
+      assert sorted.(:urgency) == ~w(apple banana Cherry)
+      assert sorted.(:due_date) == ~w(apple banana Cherry)
+      assert sorted.(:name) == ~w(apple banana Cherry)
+      assert sorted.(:last_done) == ~w(Cherry banana apple)
+
+      # Overdue for longer, but by a smaller share of its interval
+      habit_fixture(scope, name: "Daily", days_ago: 2, interval_count: 1)
+      habit_fixture(scope, name: "yearly", days_ago: 372, interval_count: 1, interval_unit: :year)
+      assert sorted.(:urgency) |> Enum.take(2) == ~w(Daily yearly)
+      assert sorted.(:due_date) |> Enum.take(2) == ~w(yearly Daily)
+    end
+
+    test "breaks ties the same way every time", %{scope: scope, today: today} do
+      ids = for _ <- 1..5, do: habit_fixture(scope).id
+
+      for sort <- [:urgency, :due_date, :name, :last_done],
+          do: assert(Enum.map(Habits.list_habits(scope, today, sort), & &1.id) == ids)
+
+      # The most urgent of several habits with the same name comes first
+      urgent = habit_fixture(scope, days_ago: 5)
+      assert hd(Habits.list_habits(scope, today, :name)).id == urgent.id
+    end
+
     test "leaves out other people's habits", %{scope: scope, today: today} do
       habit_fixture(user_scope_fixture())
       assert Habits.list_habits(scope, today) == []
+    end
+  end
+
+  describe "put_sort/2" do
+    test "is remembered for that user only, and broadcast", %{scope: scope} do
+      Habits.subscribe(scope)
+      assert Habits.get_sort(scope) == :urgency
+      assert Habits.put_sort(scope, "name") == {:ok, :name}
+      assert_receive :habits_changed
+      assert Habits.get_sort(scope) == :name
+      assert Habits.get_sort(user_scope_fixture()) == :urgency
+    end
+
+    test "falls back to urgency", %{scope: scope} do
+      for unknown <- ["email", "", nil, %{"a" => "b"}] do
+        {:ok, :name} = Habits.put_sort(scope, "name")
+        assert Habits.put_sort(scope, unknown) == {:ok, :urgency}
+        assert Habits.get_sort(scope) == :urgency
+      end
     end
   end
 
