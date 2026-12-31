@@ -1,0 +1,37 @@
+defmodule Liripip.Habits.HabitTest do
+  use Liripip.DataCase, async: true
+
+  alias Liripip.Habits.{Completion, Habit}
+
+  @valid %{name: "Call mom", interval_count: 3, interval_unit: "month"}
+
+  test "accepts every unit" do
+    for unit <- ~w(day week month year) do
+      assert Habit.changeset(%Habit{}, %{@valid | interval_unit: unit}).valid?
+    end
+  end
+
+  test "requires a name and a sensible interval" do
+    assert %{name: [_], interval_count: [_], interval_unit: [_]} =
+             errors_on(Habit.changeset(%Habit{}, %{}))
+
+    for bad <- [
+          %{name: "   "},
+          %{name: String.duplicate("a", 101)},
+          %{interval_count: 0},
+          %{interval_count: 1000},
+          %{interval_unit: "decade"}
+        ] do
+      refute Habit.changeset(%Habit{}, Map.merge(@valid, bad)).valid?
+    end
+  end
+
+  test "completions can be today or earlier, but not in the future" do
+    today = ~D[2026-03-10]
+    changeset = &Completion.changeset(%Completion{}, %{completed_on: &1}, today)
+
+    assert changeset.(today).valid?
+    assert changeset.(~D[2025-03-10]).valid?
+    assert %{completed_on: ["can't be in the future"]} = errors_on(changeset.(~D[2026-03-11]))
+  end
+end
