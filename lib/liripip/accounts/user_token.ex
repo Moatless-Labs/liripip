@@ -12,12 +12,16 @@ defmodule Liripip.Accounts.UserToken do
   # Keep this short: whoever can read the email can take over the account.
   @reset_password_validity_in_minutes 60
   @session_validity_in_days 14
+  @device_validity_in_days 90
 
   schema "users_tokens" do
     field :token, :binary
     field :context, :string
     field :sent_to, :string
     field :authenticated_at, :utc_datetime
+    # Only for devices, which log in to the API
+    field :device_name, :string
+    field :last_used_at, :utc_datetime
     belongs_to :user, Liripip.Accounts.User
 
     timestamps(type: :utc_datetime, updated_at: false)
@@ -155,6 +159,43 @@ defmodule Liripip.Accounts.UserToken do
       :error ->
         :error
     end
+  end
+
+  @doc """
+  Builds a token for an app on a device, and its hash for the database.
+
+  Apps send it with each request. Unlike a session token it isn't in a signed
+  cookie, so whoever reads the database must not be able to use it.
+  """
+  def build_device_token(user, device_name) do
+    {token, user_token} = build_hashed_token(user, "device", nil)
+    {token, %{user_token | device_name: device_name, last_used_at: DateTime.utc_now(:second)}}
+  end
+
+  @doc """
+  Returns a query for the device with the token, if it was used recently enough.
+  """
+  def verify_device_token_query(token) do
+    with {:ok, decoded_token} <- Base.url_decode64(token, padding: false) do
+      hashed_token = :crypto.hash(@hash_algorithm, decoded_token)
+      {:ok, from(t in active_devices_query(), where: t.token == ^hashed_token)}
+    end
+  end
+
+  @doc """
+  Returns a query for all devices that are still logged in.
+  """
+  def active_devices_query do
+    from t in UserToken,
+      where: t.context == "device" and t.last_used_at > ago(@device_validity_in_days, "day")
+  end
+
+  @doc """
+  Returns a query for devices that went unused for too long.
+  """
+  def expired_devices_query do
+    from t in UserToken,
+      where: t.context == "device" and t.last_used_at <= ago(@device_validity_in_days, "day")
   end
 
   defp by_token_and_context_query(token, context) do
