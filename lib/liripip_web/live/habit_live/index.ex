@@ -54,6 +54,13 @@ defmodule LiripipWeb.HabitLive.Index do
           <.button variant="primary" phx-disable-with="Adding...">Add habit</.button>
         </.form>
       </.dialog>
+
+      <.dialog :if={@live_action == :edit} id="habit-dialog" title="Edit habit" close={~p"/"}>
+        <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
+          <.habit_fields form={@form} />
+          <.button variant="primary" phx-disable-with="Saving...">Save changes</.button>
+        </.form>
+      </.dialog>
     </Layouts.app>
     """
   end
@@ -72,17 +79,24 @@ defmodule LiripipWeb.HabitLive.Index do
   end
 
   @impl true
-  def handle_params(_params, _uri, socket) do
-    {:noreply, apply_action(socket, socket.assigns.live_action)}
+  def handle_params(params, _uri, socket) do
+    {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
-  defp apply_action(socket, :index), do: assign(socket, form: nil)
+  defp apply_action(socket, :index, _params), do: assign(socket, form: nil, habit: nil)
 
-  defp apply_action(socket, :new) do
+  defp apply_action(socket, :edit, %{"id" => id}) do
+    scope = socket.assigns.current_scope
+    habit = Habits.get_habit!(scope, id, socket.assigns.today)
+    form = scope |> Habits.change_habit(habit) |> to_form()
+    assign(socket, form: form, habit: habit, pinned_id: nil)
+  end
+
+  defp apply_action(socket, :new, _params) do
     # A starting point, so that only the name has to be filled in
     params = %{"interval_count" => "1", "interval_unit" => "month"}
     changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
-    assign(socket, form: to_form(changeset))
+    assign(socket, form: to_form(changeset), habit: nil, pinned_id: nil)
   end
 
   @impl true
@@ -118,6 +132,14 @@ defmodule LiripipWeb.HabitLive.Index do
       else: {:noreply, socket}
   end
 
+  def handle_event("delete", %{"id" => id}, socket) do
+    if habit = Enum.find(socket.assigns.habits, &(&1.id == id)),
+      do: {:ok, _} = Habits.delete_habit(socket.assigns.current_scope, habit)
+
+    # An undo offer may belong to the habit that is now gone
+    {:noreply, assign(socket, pinned_id: nil, undo: nil)}
+  end
+
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
@@ -126,12 +148,27 @@ defmodule LiripipWeb.HabitLive.Index do
   end
 
   def handle_event("validate", %{"habit" => params}, socket) do
-    changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
+    scope = socket.assigns.current_scope
+
+    changeset =
+      case socket.assigns.habit do
+        nil -> Habits.change_new_habit(scope, params)
+        habit -> Habits.change_habit(scope, habit, params)
+      end
+
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
   end
 
   def handle_event("save", %{"habit" => params}, socket) do
-    case Habits.create_habit(socket.assigns.current_scope, params) do
+    scope = socket.assigns.current_scope
+
+    result =
+      case socket.assigns.habit do
+        nil -> Habits.create_habit(scope, params)
+        habit -> Habits.update_habit(scope, habit, params)
+      end
+
+    case result do
       {:ok, _habit} -> {:noreply, push_patch(socket, to: ~p"/")}
       {:error, changeset} -> {:noreply, assign(socket, form: to_form(changeset))}
     end

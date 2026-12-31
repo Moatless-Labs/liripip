@@ -66,6 +66,17 @@ defmodule LiripipWeb.HabitLive.Components do
             />
             <.button class="btn mt-1">Record</.button>
           </.form>
+          <div class="mt-2 flex gap-5">
+            <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
+            <button
+              type="button"
+              class="cursor-pointer text-error underline"
+              phx-click={JS.push("delete", value: %{id: @habit.id})}
+              data-confirm={"Delete \u201C#{@habit.name}\u201D and its history? This can't be undone."}
+            >
+              Delete
+            </button>
+          </div>
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".TileSlot">

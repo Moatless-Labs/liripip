@@ -221,4 +221,45 @@ defmodule LiripipWeb.HabitLiveTest do
       assert has_element?(lv, ".is-pinned")
     end
   end
+
+  describe "editing and deleting" do
+    setup %{conn: conn, scope: scope} do
+      habit = habit_fixture(scope, name: "Call mom", days_ago: 6)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      %{lv: lv, habit: habit}
+    end
+
+    test "a new interval counts from the same day", %{lv: lv, habit: habit} do
+      lv |> element("#details-#{habit.id} a", "Edit") |> render_click()
+      assert_patch(lv, ~p"/habits/#{habit}/edit")
+      assert has_element?(lv, "#habit_name[value='Call mom']")
+
+      assert lv |> form("#habit-form", habit: %{interval_count: 0}) |> render_change() =~
+               "must be greater than 0"
+
+      lv
+      |> form("#habit-form", habit: %{name: "Call mum", interval_count: 20})
+      |> render_submit()
+
+      assert_patch(lv, ~p"/")
+      assert has_element?(lv, "#tile-#{habit.id}", "Call mum")
+      assert has_element?(lv, "#tile-#{habit.id}", "14 days left")
+    end
+
+    test "deleting asks first and removes the tile", %{lv: lv, habit: habit} do
+      delete = element(lv, "#details-#{habit.id} button[data-confirm]", "Delete")
+      render_click(delete)
+      assert has_element?(lv, "#no-habits")
+    end
+
+    test "other people's habits can't be reached", %{conn: conn, lv: lv} do
+      theirs = habit_fixture(user_scope_fixture())
+
+      assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/habits/#{theirs}/edit") end
+
+      render_click(lv, "delete", %{"id" => theirs.id})
+      assert Liripip.Repo.reload(theirs)
+    end
+  end
 end
