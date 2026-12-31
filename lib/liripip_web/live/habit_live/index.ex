@@ -143,7 +143,7 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
-    Habits.delete_completion(socket.assigns.current_scope, socket.assigns.undo.completion_id)
+    revert(socket.assigns.undo.change, socket.assigns.current_scope)
     {:noreply, assign(socket, undo: nil)}
   end
 
@@ -178,9 +178,9 @@ defmodule LiripipWeb.HabitLive.Index do
   def handle_info(:habits_changed, socket), do: {:noreply, load_habits(socket)}
 
   # Leaves a newer offer alone
-  def handle_info({:expire_undo, completion_id}, socket) do
+  def handle_info({:expire_undo, ref}, socket) do
     case socket.assigns.undo do
-      %{completion_id: ^completion_id} -> {:noreply, assign(socket, undo: nil)}
+      %{ref: ^ref} -> {:noreply, assign(socket, undo: nil)}
       _ -> {:noreply, socket}
     end
   end
@@ -198,7 +198,7 @@ defmodule LiripipWeb.HabitLive.Index do
         socket
         |> clear_flash()
         |> assign(pinned_id: nil)
-        |> offer_undo(completion, "Done today: #{habit.name}")
+        |> offer_undo("Done today: #{habit.name}", {:completed, completion})
 
       {:error, _already_recorded} ->
         socket
@@ -213,7 +213,10 @@ defmodule LiripipWeb.HabitLive.Index do
         socket
         |> clear_flash()
         |> assign(pinned_id: nil)
-        |> offer_undo(completion, backdated_message(habit, completion.completed_on))
+        |> offer_undo(
+          backdated_message(habit, completion.completed_on),
+          {:completed, completion}
+        )
 
       {:error, changeset} ->
         assign(socket, completion_form: to_form(changeset))
@@ -229,10 +232,14 @@ defmodule LiripipWeb.HabitLive.Index do
       else: "Done on #{Format.date(date)}: #{habit.name}"
   end
 
-  defp offer_undo(socket, completion, message) do
-    Process.send_after(self(), {:expire_undo, completion.id}, @undo_ms)
-    assign(socket, undo: %{completion_id: completion.id, message: message})
+  defp offer_undo(socket, message, change) do
+    ref = make_ref()
+    Process.send_after(self(), {:expire_undo, ref}, @undo_ms)
+    assign(socket, undo: %{ref: ref, message: message, change: change})
   end
+
+  # Fails harmlessly if another tab already did the same
+  defp revert({:completed, completion}, scope), do: Habits.delete_completion(scope, completion.id)
 
   defp load_habits(socket) do
     scope = socket.assigns.current_scope

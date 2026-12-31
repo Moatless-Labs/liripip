@@ -167,11 +167,11 @@ defmodule LiripipWeb.HabitLiveTest do
 
     test "stops offering undo after a while, unless there is a newer one", %{lv: lv, habit: habit} do
       lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
-      send(lv.pid, {:expire_undo, -1})
+      send(lv.pid, {:expire_undo, make_ref()})
       assert has_element?(lv, "#undo")
 
-      %{undo: %{completion_id: id}} = :sys.get_state(lv.pid).socket.assigns
-      send(lv.pid, {:expire_undo, id})
+      %{undo: %{ref: ref}} = :sys.get_state(lv.pid).socket.assigns
+      send(lv.pid, {:expire_undo, ref})
       refute has_element?(lv, "#undo")
     end
 
