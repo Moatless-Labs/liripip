@@ -4,6 +4,7 @@ defmodule Liripip.Accounts do
   """
 
   import Ecto.Query, warn: false
+  require Logger
   alias Liripip.RateLimit
   alias Liripip.Repo
 
@@ -235,7 +236,7 @@ defmodule Liripip.Accounts do
 
   Refused with `:rate_limited` after too many changes to one account, and with
   `:email_rate_limited` after too many messages to one address, which other
-  people may have caused.
+  people may have caused. Returns `{:error, :not_sent}` if the mail server fails.
 
   ## Examples
 
@@ -271,8 +272,16 @@ defmodule Liripip.Accounts do
            user |> change_user_email(attrs) |> Ecto.Changeset.apply_action(:update),
          by_email = {:email_change_email, email_key(changed.email)},
          :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
-      deliver_user_update_email_instructions(changed, user.email, update_email_url_fun)
-      {:ok, :confirmation_sent}
+      case deliver_user_update_email_instructions(changed, user.email, update_email_url_fun) do
+        {:ok, _email} ->
+          {:ok, :confirmation_sent}
+
+        {:error, reason} ->
+          Logger.error("Could not send an email change message: #{inspect(reason)}")
+          # Nothing arrived, so there is no inbox to protect
+          RateLimit.reset(by_email, @email_changes_per_email)
+          {:error, :not_sent}
+      end
     else
       {:error, {:rate_limited, seconds}} -> {:error, {:email_rate_limited, seconds}}
       {:error, changeset} -> {:error, changeset}

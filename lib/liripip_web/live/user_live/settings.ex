@@ -181,6 +181,10 @@ defmodule LiripipWeb.UserLive.Settings do
 
         {:noreply, put_flash(socket, :error, message)}
 
+      {:error, :not_sent} ->
+        message = "The confirmation email couldn't be sent, so nothing has changed."
+        {:noreply, put_flash(socket, :error, message)}
+
       {:error, changeset} ->
         {:noreply, assign(socket, :email_form, to_form(changeset))}
     end

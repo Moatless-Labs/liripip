@@ -134,6 +134,27 @@ defmodule LiripipWeb.UserLive.ResetPasswordTest do
     end
   end
 
+  describe "when the mail server is down" do
+    setup do
+      config = Application.fetch_env!(:liripip, Liripip.Mailer)
+      Application.put_env(:liripip, Liripip.Mailer, adapter: Liripip.BrokenMailAdapter)
+      on_exit(fn -> Application.put_env(:liripip, Liripip.Mailer, config) end)
+      %{mailer_config: config}
+    end
+
+    @tag :capture_log
+    test "an email change says so and can be tried again", context do
+      %{conn: conn, user: user, mailer_config: config} = context
+      {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/users/settings")
+      form = form(lv, "#email_form", user: %{email: unique_user_email()})
+
+      for _ <- 1..4, do: assert(render_submit(form) =~ "couldn&#39;t be sent")
+
+      Application.put_env(:liripip, Liripip.Mailer, config)
+      assert render_submit(form) =~ "A link to confirm your email"
+    end
+  end
+
   describe "without email" do
     setup :disable_mail
 
