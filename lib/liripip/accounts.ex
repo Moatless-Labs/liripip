@@ -233,8 +233,9 @@ defmodule Liripip.Accounts do
   @doc ~S"""
   Changes the email of a user, after they confirm the new one if mail is on.
 
-  Refused after too many changes to one account, or too many messages to one
-  address.
+  Refused with `:rate_limited` after too many changes to one account, and with
+  `:email_rate_limited` after too many messages to one address, which other
+  people may have caused.
 
   ## Examples
 
@@ -272,6 +273,9 @@ defmodule Liripip.Accounts do
          :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
       deliver_user_update_email_instructions(changed, user.email, update_email_url_fun)
       {:ok, :confirmation_sent}
+    else
+      {:error, {:rate_limited, seconds}} -> {:error, {:email_rate_limited, seconds}}
+      {:error, changeset} -> {:error, changeset}
     end
   end
 

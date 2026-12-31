@@ -328,7 +328,7 @@ defmodule Liripip.AccountsTest do
         assert_received {:email, %{to: [{_, ^email}]}}
       end
 
-      assert {:error, {:rate_limited, _}} = change_email(user_fixture(), email)
+      assert {:error, {:email_rate_limited, _}} = change_email(user_fixture(), email)
       refute_received {:email, _}
     end
 

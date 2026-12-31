@@ -173,6 +173,12 @@ defmodule LiripipWeb.UserLive.Settings do
         message = "Too many email changes. Try again in #{Wait.in_words(seconds)}."
         {:noreply, put_flash(socket, :error, message)}
 
+      {:error, {:email_rate_limited, seconds}} ->
+        message =
+          "Too many messages were sent to that address. Try again in #{Wait.in_words(seconds)}."
+
+        {:noreply, put_flash(socket, :error, message)}
+
       {:error, changeset} ->
         {:noreply, assign(socket, :email_form, to_form(changeset))}
     end
