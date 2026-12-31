@@ -48,6 +48,7 @@ defmodule LiripipWeb.Router do
       on_mount: [{LiripipWeb.UserAuth, :require_authenticated}] do
       live "/", HabitLive.Index, :index
       live "/habits/new", HabitLive.Index, :new
+      live "/habits/archived", HabitLive.Archived, :index
       live "/habits/:id/edit", HabitLive.Index, :edit
 
       live "/users/settings", UserLive.Settings, :edit

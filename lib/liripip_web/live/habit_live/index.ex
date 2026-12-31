@@ -42,6 +42,12 @@ defmodule LiripipWeb.HabitLive.Index do
         />
       </ul>
 
+      <p :if={@any_archived?} class="mt-6">
+        <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
+          Archived habits
+        </.link>
+      </p>
+
       <.undo_toast undo={@undo} />
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
@@ -91,9 +97,14 @@ defmodule LiripipWeb.HabitLive.Index do
 
   defp apply_action(socket, :edit, %{"id" => id}) do
     scope = socket.assigns.current_scope
-    habit = Habits.get_habit!(scope, id, socket.assigns.today)
-    form = scope |> Habits.change_habit(habit) |> to_form()
-    assign(socket, form: form, habit: habit, pinned_id: nil)
+
+    if habit = Habits.get_habit(scope, id, socket.assigns.today) do
+      form = scope |> Habits.change_habit(habit) |> to_form()
+      assign(socket, form: form, habit: habit, pinned_id: nil)
+    else
+      # The browser's Back button leads here after a habit was edited and archived
+      socket |> put_not_found() |> push_patch(to: ~p"/")
+    end
   end
 
   defp apply_action(socket, :new, _params) do
@@ -154,8 +165,9 @@ defmodule LiripipWeb.HabitLive.Index do
       {:noreply,
        socket
        |> clear_flash()
-       |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, habit, date})}
+       |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, completion})}
     else
+      {:error, :archived} -> {:noreply, put_not_found(socket)}
       # Another tab removed it or its siblings, and the history will catch up
       _ -> {:noreply, socket}
     end
@@ -169,11 +181,29 @@ defmodule LiripipWeb.HabitLive.Index do
     {:noreply, assign(socket, pinned_id: nil, undo: nil)}
   end
 
+  def handle_event("archive", %{"id" => id}, socket) do
+    with %{} = habit <- Enum.find(socket.assigns.habits, &(&1.id == id)),
+         {:ok, habit} <- Habits.archive_habit(socket.assigns.current_scope, habit) do
+      {:noreply,
+       socket
+       |> clear_flash()
+       |> assign(pinned_id: nil)
+       |> offer_undo("Archived: #{habit.name}", {:archived, habit})}
+    else
+      _ -> {:noreply, put_not_found(socket)}
+    end
+  end
+
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
-    revert(socket.assigns.undo.change, socket.assigns.current_scope)
-    {:noreply, assign(socket, undo: nil)}
+    result = revert(socket.assigns.undo.change, socket.assigns.current_scope)
+    socket = socket |> clear_flash() |> assign(undo: nil)
+
+    case result do
+      {:ok, _} -> {:noreply, socket}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "This can't be undone anymore.")}
+    end
   end
 
   def handle_event("validate", %{"habit" => params}, socket) do
@@ -229,6 +259,9 @@ defmodule LiripipWeb.HabitLive.Index do
         |> assign(pinned_id: nil)
         |> offer_undo("Done today: #{habit.name}", {:completed, completion})
 
+      {:error, :not_found} ->
+        put_not_found(socket)
+
       {:error, _already_recorded} ->
         socket
         |> assign(pinned_id: nil)
@@ -247,9 +280,20 @@ defmodule LiripipWeb.HabitLive.Index do
           {:completed, completion}
         )
 
+      {:error, :not_found} ->
+        put_not_found(socket)
+
       {:error, changeset} ->
         assign(socket, completion_form: to_form(changeset))
     end
+  end
+
+  # The page catches up by itself, but this may arrive first
+  defp put_not_found(socket) do
+    socket
+    |> clear_flash()
+    |> assign(pinned_id: nil)
+    |> put_flash(:error, "This habit was archived or deleted.")
   end
 
   # Without this explanation, a tile that doesn't change would look broken
@@ -267,16 +311,27 @@ defmodule LiripipWeb.HabitLive.Index do
     assign(socket, undo: %{ref: ref, message: message, change: change})
   end
 
-  # Both fail harmlessly if another tab already did the same
-  defp revert({:completed, completion}, scope), do: Habits.delete_completion(scope, completion.id)
+  defp revert({:completed, completion}, scope) do
+    # Another tab may have removed it already
+    with {:error, :not_found} <- Habits.undo_complete_habit(scope, completion),
+         do: {:ok, completion}
+  end
 
-  defp revert({:removed, habit, date}, scope),
-    do: Habits.complete_habit(scope, habit, %{completed_on: date})
+  defp revert({:removed, completion}, scope),
+    do: Habits.undo_delete_completion(scope, completion)
+
+  defp revert({:archived, habit}, scope), do: Habits.restore_habit(scope, habit)
 
   defp load_habits(socket) do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
-    socket = assign(socket, today: today, habits: Habits.list_habits(scope, today))
+
+    socket =
+      assign(socket,
+        today: today,
+        habits: Habits.list_habits(scope, today),
+        any_archived?: Habits.any_archived?(scope)
+      )
 
     if socket.assigns.history,
       do: load_history(socket, socket.assigns.history_limit),

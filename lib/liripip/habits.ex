@@ -31,10 +31,12 @@ defmodule Liripip.Habits do
 
   @doc """
   Lists habits with their urgency on the given day, most urgent first.
+
+  Leaves out archived habits.
   """
   def list_habits(%Scope{} = scope, today) do
     scope
-    |> habits_query()
+    |> active_query()
     |> Repo.all()
     |> Enum.map(&put_urgency(&1, today))
     |> Enum.sort_by(
@@ -43,13 +45,33 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Lists archived habits, the latest one to be archived first.
+  """
+  def list_archived_habits(%Scope{} = scope) do
+    from([habit: h] in habits_query(scope),
+      where: not is_nil(h.archived_at),
+      order_by: [desc: h.archived_at, desc: h.id]
+    )
+    |> Repo.all()
+  end
+
+  @doc """
+  Whether the user has any archived habits.
+  """
+  def any_archived?(%Scope{user: user}),
+    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id and not is_nil(h.archived_at))
+
+  @doc """
   Gets one habit with its urgency on the given day.
 
-  Raises `Ecto.NoResultsError` if it does not exist or belongs to someone else.
+  Returns `nil` if it does not exist, is archived, or belongs to someone else.
   """
-  def get_habit!(%Scope{} = scope, id, today) do
-    scope |> habits_query() |> Repo.get!(id) |> put_urgency(today)
+  def get_habit(%Scope{} = scope, id, today) do
+    if habit = scope |> active_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
+
+  defp active_query(scope),
+    do: from([habit: h] in habits_query(scope), where: is_nil(h.archived_at))
 
   defp habits_query(scope) do
     latest =
@@ -118,18 +140,71 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Puts a habit away without losing its history.
+
+  Returns `{:error, :not_found}` if it no longer exists.
+  """
+  def archive_habit(%Scope{} = scope, %Habit{} = habit),
+    do: set_archived_at(scope, habit, DateTime.utc_now(:second))
+
+  @doc """
+  Brings back an archived habit. It is due as if it had never been away.
+
+  Returns `{:error, :not_found}` if it no longer exists.
+  """
+  def restore_habit(%Scope{} = scope, %Habit{} = habit), do: set_archived_at(scope, habit, nil)
+
+  defp set_archived_at(scope, habit, archived_at) do
+    authorize!(scope, habit)
+    query = from h in Habit, where: h.id == ^habit.id, select: h
+
+    case Repo.update_all(query, set: [archived_at: archived_at]) do
+      {1, [habit]} -> tap_ok({:ok, habit}, scope)
+      {0, []} -> {:error, :not_found}
+    end
+  end
+
+  @doc """
   Records that a habit was done, today unless `completed_on` is given.
 
-  Recording an older day than the latest one only adds to the history.
+  Recording an older day than the latest one only adds to the history. Returns
+  `{:error, :not_found}` if the habit was archived or no longer exists.
   """
   def complete_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ nil) do
     authorize!(scope, habit)
-    today = today(scope)
+    active = from h in Habit, where: h.id == ^habit.id and is_nil(h.archived_at)
+    insert_completion(scope, active, habit, attrs || %{completed_on: today(scope)})
+  end
 
-    %Completion{habit_id: habit.id}
-    |> Completion.changeset(attrs || %{completed_on: today}, today)
-    |> Ecto.Changeset.foreign_key_constraint(:habit_id)
-    |> Repo.insert()
+  @doc """
+  Puts back a completion that was just deleted, also if the habit was archived
+  in the meantime.
+
+  Returns `{:error, :not_found}` if the habit no longer exists.
+  """
+  def undo_delete_completion(%Scope{} = scope, %Completion{} = completion) do
+    any = from h in Habit, where: h.id == ^completion.habit_id and h.user_id == ^scope.user.id
+    habit = %Habit{id: completion.habit_id}
+    attrs = %{completed_on: completion.completed_on}
+
+    # Another tab may have recorded the same day again, which is just as good
+    insert_completion(scope, any, habit, attrs,
+      on_conflict: :nothing,
+      conflict_target: [:habit_id, :completed_on]
+    )
+  end
+
+  defp insert_completion(scope, habit_query, habit, attrs, opts \\ []) do
+    Repo.transact(fn ->
+      # Locked, so that it can't be archived or deleted in the meantime
+      if Repo.exists?(lock(habit_query, "FOR SHARE")) do
+        %Completion{habit_id: habit.id}
+        |> Completion.changeset(attrs, today(scope))
+        |> Repo.insert(opts)
+      else
+        {:error, :not_found}
+      end
+    end)
     |> tap_ok(scope)
   end
 
@@ -164,9 +239,20 @@ defmodule Liripip.Habits do
   Deletes a completion that was recorded by mistake, and returns it.
 
   The only completion of a habit can't be deleted, since the due date would
-  have nothing to count from.
+  have nothing to count from. Returns `{:error, :archived}` if the habit is
+  archived.
   """
-  def delete_completion(%Scope{} = scope, completion_id) do
+  def delete_completion(%Scope{} = scope, completion_id),
+    do: do_delete_completion(scope, completion_id, false)
+
+  @doc """
+  Takes back a completion that was just recorded, also if the habit was archived
+  in the meantime.
+  """
+  def undo_complete_habit(%Scope{} = scope, %Completion{id: id}),
+    do: do_delete_completion(scope, id, true)
+
+  defp do_delete_completion(scope, completion_id, archived_too?) do
     Repo.transact(fn ->
       # Locking the habit stops two deletions from each leaving the other's completion
       completion =
@@ -174,11 +260,13 @@ defmodule Liripip.Habits do
           from c in Completion,
             join: h in assoc(c, :habit),
             where: h.user_id == ^scope.user.id and c.id == ^completion_id,
+            preload: [habit: h],
             lock: fragment("FOR UPDATE OF ?", h)
         )
 
       cond do
         is_nil(completion) -> {:error, :not_found}
+        completion.habit.archived_at && not archived_too? -> {:error, :archived}
         only_completion?(completion) -> {:error, :only_completion}
         true -> Repo.delete(completion, allow_stale: true)
       end

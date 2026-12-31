@@ -23,6 +23,6 @@ defmodule Liripip.HabitsFixtures do
         })
       )
 
-    Habits.get_habit!(scope, habit.id, today)
+    Habits.get_habit(scope, habit.id, today)
   end
 end

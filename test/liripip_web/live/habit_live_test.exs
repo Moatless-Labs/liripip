@@ -348,10 +348,85 @@ defmodule LiripipWeb.HabitLiveTest do
       assert has_element?(lv, "#no-habits")
     end
 
+    test "archiving removes the tile and can be undone", %{lv: lv, habit: habit} do
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      refute has_element?(lv, ".tile")
+      assert has_element?(lv, "#undo", "Archived: Call mom")
+
+      lv |> element("#undo button") |> render_click()
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+      refute has_element?(lv, "#archived-link")
+    end
+
+    test "going back to the edit form of an archived habit shows the tiles", context do
+      %{lv: lv, habit: habit} = context
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      render_patch(lv, ~p"/habits/#{habit}/edit")
+      assert_patch(lv, ~p"/")
+      assert render(lv) =~ "This habit was archived or deleted."
+      refute has_element?(lv, "#habit-form")
+      assert has_element?(lv, "#undo", "Archived: Call mom")
+    end
+
+    test "a removed day can be put back after the habit was archived", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      render_click(lv, "remove_completion", %{"id" => completion.id})
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      lv |> element("#undo button") |> render_click()
+      refute has_element?(lv, "#undo")
+      assert {[_, _], false} = Habits.list_completions(scope, habit, 5)
+    end
+
+    test "a day can't be removed once the habit is archived", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+
+      assert render_click(lv, "remove_completion", %{"id" => completion.id}) =~
+               "This habit was archived or deleted."
+
+      assert Liripip.Repo.reload(completion)
+    end
+
+    test "says when undoing fails", %{lv: lv, scope: scope, habit: habit} do
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      {:ok, _} = Habits.delete_habit(scope, habit)
+
+      assert lv |> element("#undo button") |> render_click() =~
+               "This can&#39;t be undone anymore."
+    end
+
+    test "archiving a habit that is gone says so", %{lv: lv, scope: scope, habit: habit} do
+      {:ok, _} = Habits.delete_habit(scope, habit)
+
+      assert render_click(lv, "archive", %{"id" => habit.id}) =~
+               "This habit was archived or deleted."
+    end
+
+    test "a page that is behind can't mark an archived habit as done", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      habits = :sys.get_state(lv.pid).socket.assigns.habits
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      render(lv)
+
+      # As if the update hadn't arrived yet
+      :sys.replace_state(lv.pid, fn state ->
+        update_in(state.socket, &Phoenix.Component.assign(&1, habits: habits))
+      end)
+
+      assert render_click(lv, "complete", %{"id" => habit.id}) =~
+               "This habit was archived or deleted."
+
+      refute has_element?(lv, "#undo")
+    end
+
     test "other people's habits can't be reached", %{conn: conn, lv: lv} do
       theirs = habit_fixture(user_scope_fixture())
 
-      assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/habits/#{theirs}/edit") end
+      {:ok, lv2, html} = conn |> live(~p"/habits/#{theirs}/edit") |> follow_redirect(conn, ~p"/")
+      assert html =~ "This habit was archived or deleted."
+      refute has_element?(lv2, "#habit-form")
 
       render_click(lv, "delete", %{"id" => theirs.id})
       assert Liripip.Repo.reload(theirs)

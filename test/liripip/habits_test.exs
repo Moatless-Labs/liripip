@@ -12,7 +12,7 @@ defmodule Liripip.HabitsTest do
     %{scope: scope, today: Habits.today(scope)}
   end
 
-  defp reload(scope, habit), do: Habits.get_habit!(scope, habit.id, Habits.today(scope))
+  defp reload(scope, habit), do: Habits.get_habit(scope, habit.id, Habits.today(scope))
 
   test "today/1 is the date in the user's timezone" do
     # These two are always 25 hours apart, so never on the same date
@@ -96,7 +96,7 @@ defmodule Liripip.HabitsTest do
     test "returns an error if the habit was just deleted", %{scope: scope} do
       habit = habit_fixture(scope, days_ago: 1)
       {:ok, _} = Habits.delete_habit(scope, habit)
-      assert {:error, %Ecto.Changeset{}} = Habits.complete_habit(scope, habit)
+      assert {:error, :not_found} = Habits.complete_habit(scope, habit)
     end
   end
 
@@ -134,6 +134,95 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  test "archived habits keep their days, except when undoing", %{scope: scope} do
+    habit = habit_fixture(scope, days_ago: 4)
+    {:ok, completion} = Habits.complete_habit(scope, habit)
+    {:ok, _} = Habits.archive_habit(scope, habit)
+
+    assert Habits.delete_completion(scope, completion.id) == {:error, :archived}
+    assert Repo.reload(completion)
+    assert {:ok, _} = Habits.undo_complete_habit(scope, completion)
+    refute Repo.reload(completion)
+  end
+
+  describe "undo_delete_completion/2" do
+    setup %{scope: scope} do
+      habit = habit_fixture(scope, days_ago: 4)
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      {:ok, completion} = Habits.delete_completion(scope, completion.id)
+      %{habit: habit, completion: completion}
+    end
+
+    test "puts the day back, once", %{scope: scope, today: today} = context do
+      for _ <- 1..2,
+          do: assert({:ok, _} = Habits.undo_delete_completion(scope, context.completion))
+
+      assert reload(scope, context.habit).last_completed_on == today
+      assert Repo.aggregate(Completion, :count) == 2
+    end
+
+    test "also works for an archived habit", %{scope: scope, today: today} = context do
+      {:ok, _} = Habits.archive_habit(scope, context.habit)
+      assert {:ok, _} = Habits.undo_delete_completion(scope, context.completion)
+      assert [%{last_completed_on: ^today}] = Habits.list_archived_habits(scope)
+    end
+
+    test "says when the habit is gone or someone else's", %{scope: scope} = context do
+      other = user_scope_fixture()
+      assert Habits.undo_delete_completion(other, context.completion) == {:error, :not_found}
+      {:ok, _} = Habits.delete_habit(scope, context.habit)
+      assert Habits.undo_delete_completion(scope, context.completion) == {:error, :not_found}
+    end
+  end
+
+  describe "archive_habit/2 and restore_habit/2" do
+    test "put a habit away and bring it back with its history", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 12)
+      {:ok, _} = Habits.complete_habit(scope, habit, %{completed_on: Date.add(today, -4)})
+      other = habit_fixture(scope)
+
+      assert {:ok, %{archived_at: %DateTime{}} = archived} = Habits.archive_habit(scope, habit)
+      assert Enum.map(Habits.list_habits(scope, today), & &1.id) == [other.id]
+      assert [%{last_completed_on: last}] = Habits.list_archived_habits(scope)
+      assert last == Date.add(today, -4)
+      refute reload(scope, habit)
+
+      assert {:ok, %{archived_at: nil}} = Habits.restore_habit(scope, archived)
+      assert Habits.list_archived_habits(scope) == []
+      assert reload(scope, habit).urgency.days_left == 6
+      assert {[_, _], false} = Habits.list_completions(scope, habit, 5)
+    end
+
+    test "an archived habit can't be done, also with an old copy of it", context do
+      %{scope: scope, today: today} = context
+      habit = habit_fixture(scope, days_ago: 4)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+
+      assert Habits.complete_habit(scope, habit) == {:error, :not_found}
+      older = %{completed_on: Date.add(today, -1)}
+      assert Habits.complete_habit(scope, archived, older) == {:error, :not_found}
+
+      {:ok, restored} = Habits.restore_habit(scope, archived)
+      assert {:ok, _} = Habits.complete_habit(scope, restored)
+    end
+
+    test "say when the habit is gone", %{scope: scope} do
+      habit = habit_fixture(scope)
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert Habits.archive_habit(scope, habit) == {:error, :not_found}
+      assert Habits.restore_habit(scope, habit) == {:error, :not_found}
+    end
+
+    test "are broadcast", %{scope: scope} do
+      habit = habit_fixture(scope)
+      Habits.subscribe(scope)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+      assert_receive :habits_changed
+      {:ok, _} = Habits.restore_habit(scope, archived)
+      assert_receive :habits_changed
+    end
+  end
+
   test "update_habit/3 and delete_habit/2", %{scope: scope} do
     habit = habit_fixture(scope)
     assert {:ok, habit} = Habits.update_habit(scope, habit, %{interval_count: 20})
@@ -149,11 +238,15 @@ defmodule Liripip.HabitsTest do
     habit = habit_fixture(owner, days_ago: 1)
     {:ok, completion} = Habits.complete_habit(owner, habit)
 
-    assert_raise Ecto.NoResultsError, fn -> Habits.get_habit!(scope, habit.id, today) end
+    refute Habits.get_habit(scope, habit.id, today)
     assert_raise FunctionClauseError, fn -> Habits.update_habit(scope, habit, %{name: "x"}) end
     assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.archive_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.restore_habit(scope, habit) end
+    {:ok, _} = Habits.archive_habit(owner, habit)
+    assert Habits.list_archived_habits(scope) == []
     assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end
     assert {:error, :not_found} = Habits.delete_completion(scope, completion.id)
 
