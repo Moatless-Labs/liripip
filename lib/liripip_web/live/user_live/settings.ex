@@ -3,7 +3,8 @@ defmodule LiripipWeb.UserLive.Settings do
 
   on_mount {LiripipWeb.UserAuth, :require_sudo_mode}
 
-  alias Liripip.Accounts
+  alias Liripip.{Accounts, Habits}
+  alias LiripipWeb.HabitLive.Format
   alias LiripipWeb.Wait
 
   @impl true
@@ -91,8 +92,42 @@ defmodule LiripipWeb.UserLive.Settings do
           Save Password
         </.button>
       </.form>
+
+      <section :if={@devices != []} id="devices" aria-labelledby="devices-title">
+        <div class="divider" />
+        <h2 id="devices-title" class="text-xl font-bold">Logged-in apps</h2>
+        <p>
+          Apps are logged out after 90 days without use, and when you change your password.
+        </p>
+        <ul class="mt-2 divide-y divide-base-300">
+          <li
+            :for={device <- @devices}
+            id={"device-#{device.id}"}
+            class="flex flex-wrap items-center justify-between gap-x-5 py-2"
+          >
+            <div>
+              <p class="font-bold wrap-anywhere">{device.device_name}</p>
+              <p>Last used {last_used(device, @current_scope)}</p>
+            </div>
+            <button
+              type="button"
+              class="cursor-pointer text-error underline"
+              phx-click={JS.push("log_out_device", value: %{id: device.id})}
+              aria-label={"Log out #{device.device_name}"}
+              data-confirm={"Log out \u201C#{device.device_name}\u201D?"}
+            >
+              Log out
+            </button>
+          </li>
+        </ul>
+      </section>
     </Layouts.app>
     """
+  end
+
+  defp last_used(device, scope) do
+    day = Habits.local_date(device.last_used_at, scope)
+    scope |> Habits.today() |> Date.diff(day) |> max(0) |> Format.days_ago()
   end
 
   @impl true
@@ -117,6 +152,7 @@ defmodule LiripipWeb.UserLive.Settings do
     socket =
       socket
       |> assign(:current_email, user.email)
+      |> assign(:devices, Accounts.list_devices(user))
       |> assign(:timezone_form, to_form(Accounts.change_user_timezone(user)))
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
@@ -137,6 +173,12 @@ defmodule LiripipWeb.UserLive.Settings do
       {:error, changeset} ->
         {:noreply, assign(socket, :timezone_form, to_form(changeset))}
     end
+  end
+
+  def handle_event("log_out_device", %{"id" => id}, socket) do
+    user = socket.assigns.current_scope.user
+    :ok = Accounts.log_out_device(user, id)
+    {:noreply, assign(socket, devices: Accounts.list_devices(user))}
   end
 
   def handle_event("validate_email", params, socket) do

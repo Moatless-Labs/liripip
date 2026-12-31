@@ -265,4 +265,26 @@ defmodule LiripipWeb.UserLive.SettingsTest do
       assert message == "You must log in to access this page."
     end
   end
+
+  describe "logged-in apps" do
+    setup :register_and_log_in_user
+
+    test "are only shown when there are any", %{conn: conn} do
+      device_token_fixture(user_fixture(), "Not mine")
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+      refute has_element?(lv, "#devices")
+    end
+
+    test "can be logged out one by one", %{conn: conn, user: user} do
+      [phone, tablet] = for name <- ~w(Phone Tablet), do: device_token_fixture(user, name)
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+      assert has_element?(lv, "#devices li", "Last used today")
+
+      lv |> element("#devices li button[aria-label='Log out Phone']") |> render_click()
+      refute has_element?(lv, "#devices li", "Phone")
+      assert has_element?(lv, "#devices li", "Tablet")
+      refute Accounts.get_user_and_device(phone)
+      assert Accounts.get_user_and_device(tablet)
+    end
+  end
 end

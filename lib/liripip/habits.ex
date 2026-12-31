@@ -39,7 +39,10 @@ defmodule Liripip.Habits do
   """
   def today(%Scope{} = scope), do: local_date(DateTime.utc_now(), scope)
 
-  defp local_date(datetime, %Scope{user: user}),
+  @doc """
+  The date that a time falls on where the user is.
+  """
+  def local_date(datetime, %Scope{user: user}),
     do: datetime |> DateTime.shift_zone!(user.timezone) |> DateTime.to_date()
 
   @doc """
