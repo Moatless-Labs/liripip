@@ -299,6 +299,31 @@ body {
   outline-offset: 2px;
 }
 
+.undo-toast {
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  z-index: 25;
+  translate: -50% 0;
+}
+
+.undo-toast > div {
+  display: flex;
+  gap: 1.25rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  background: var(--color-base-content);
+  color: var(--color-base-100);
+}
+
+.undo-toast button {
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .dialog-backdrop {
   position: fixed;
   inset: 0;

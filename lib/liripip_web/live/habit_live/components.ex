@@ -19,6 +19,7 @@ defmodule LiripipWeb.HabitLive.Components do
     ~H"""
     <li
       id={"habit-#{@habit.id}"}
+      data-habit-id={@habit.id}
       class={["tile-slot", @pinned && "is-pinned"]}
       phx-hook=".TileSlot"
       phx-click-away={@pinned && JS.push("unpin", value: %{id: @habit.id})}
@@ -42,6 +43,12 @@ defmodule LiripipWeb.HabitLive.Components do
         phx-key="Escape"
       >
         <.details habit={@habit} />
+        <p :if={!@pinned} class="mt-2">Double-click to mark as done today.</p>
+        <div :if={@pinned} class="mt-3">
+          <.button phx-click={JS.push("complete", value: %{id: @habit.id})} variant="primary">
+            Done today
+          </.button>
+        </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".TileSlot">
         export default {
@@ -51,6 +58,12 @@ defmodule LiripipWeb.HabitLive.Components do
             this.el.addEventListener("mouseenter", this.place)
             this.el.addEventListener("focusin", this.place)
             this.place()
+
+            // LiveView has no binding for double clicks. The two clicks also
+            // pin the tile, which completing it undoes.
+            this.el.querySelector(".tile").addEventListener("dblclick", () => {
+              this.pushEvent("complete", {id: Number(this.el.dataset.habitId)})
+            })
           },
           // The server doesn't know these attributes and removes them on updates
           updated() {
@@ -107,6 +120,22 @@ defmodule LiripipWeb.HabitLive.Components do
       <span class="tile-time">{Format.time_left(@habit.urgency)}</span>
       <span class="tile-tail" aria-hidden="true"></span>
     </button>
+    """
+  end
+
+  @doc """
+  Says what was just recorded and offers to take it back.
+  """
+  attr :undo, :map, default: nil
+
+  def undo_toast(assigns) do
+    ~H"""
+    <div class="undo-toast" role="status">
+      <div :if={@undo} id="undo">
+        <span>{@undo.message}</span>
+        <button type="button" phx-click="undo">Undo</button>
+      </div>
+    </div>
     """
   end
 

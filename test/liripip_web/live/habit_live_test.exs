@@ -132,4 +132,59 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, ".is-pinned")
     end
   end
+
+  describe "marking a habit as done" do
+    setup %{conn: conn, scope: scope} do
+      habit = habit_fixture(scope, name: "Call mom", days_ago: 12)
+      habit_fixture(scope, name: "Haircut", days_ago: 5)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      %{lv: lv, habit: habit}
+    end
+
+    test "with the button resets the tile and closes the details", %{lv: lv, habit: habit} do
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      lv |> element("#details-#{habit.id} button", "Done today") |> render_click()
+
+      assert names(lv) == ["Haircut", "Call mom"]
+      assert has_element?(lv, "#tile-#{habit.id}", "10 days left")
+      assert has_element?(lv, "#undo", "Done today: Call mom")
+      refute has_element?(lv, ".is-pinned")
+    end
+
+    test "with a double click does the same", %{lv: lv, habit: habit} do
+      lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
+      assert has_element?(lv, "#tile-#{habit.id}", "10 days left")
+    end
+
+    test "can be undone", %{lv: lv, habit: habit} do
+      lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
+      lv |> element("#undo button") |> render_click()
+
+      assert names(lv) == ["Call mom", "Haircut"]
+      assert has_element?(lv, "#tile-#{habit.id}", "2 days overdue")
+      refute has_element?(lv, "#undo")
+    end
+
+    test "stops offering undo after a while, unless there is a newer one", %{lv: lv, habit: habit} do
+      lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
+      send(lv.pid, {:expire_undo, -1})
+      assert has_element?(lv, "#undo")
+
+      %{undo: %{completion_id: id}} = :sys.get_state(lv.pid).socket.assigns
+      send(lv.pid, {:expire_undo, id})
+      refute has_element?(lv, "#undo")
+    end
+
+    test "twice in a day says so", %{lv: lv, habit: habit} do
+      lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
+      html = lv |> element("#habit-#{habit.id}") |> render_hook("complete", %{id: habit.id})
+      assert html =~ "Today is already recorded for Call mom."
+    end
+
+    test "ignores habits that are not on the page", %{lv: lv} do
+      theirs = habit_fixture(user_scope_fixture(), days_ago: 2)
+      render_hook(lv, "complete", %{id: theirs.id})
+      refute has_element?(lv, "#undo")
+    end
+  end
 end

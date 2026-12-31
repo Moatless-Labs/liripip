@@ -7,6 +7,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
   # How often to check whether a new day has started where the user is
   @day_check_ms :timer.minutes(1)
+  @undo_ms :timer.seconds(10)
 
   @impl true
   def render(assigns) do
@@ -35,6 +36,8 @@ defmodule LiripipWeb.HabitLive.Index do
         />
       </ul>
 
+      <.undo_toast undo={@undo} />
+
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
           <.habit_fields form={@form} />
@@ -59,7 +62,7 @@ defmodule LiripipWeb.HabitLive.Index do
       :timer.send_interval(@day_check_ms, :check_day)
     end
 
-    {:ok, socket |> assign(page_title: "Your habits", pinned_id: nil) |> load_habits()}
+    {:ok, socket |> assign(page_title: "Your habits", pinned_id: nil, undo: nil) |> load_habits()}
   end
 
   @impl true
@@ -89,6 +92,20 @@ defmodule LiripipWeb.HabitLive.Index do
       else: {:noreply, socket}
   end
 
+  def handle_event("complete", %{"id" => id}, socket) do
+    # Not found when it was deleted in another tab a moment ago
+    if habit = Enum.find(socket.assigns.habits, &(&1.id == id)),
+      do: {:noreply, complete(socket, habit)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
+
+  def handle_event("undo", _params, socket) do
+    Habits.undo_completion(socket.assigns.current_scope, socket.assigns.undo.completion_id)
+    {:noreply, assign(socket, undo: nil)}
+  end
+
   def handle_event("validate", %{"habit" => params}, socket) do
     changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
@@ -104,10 +121,39 @@ defmodule LiripipWeb.HabitLive.Index do
   @impl true
   def handle_info(:habits_changed, socket), do: {:noreply, load_habits(socket)}
 
+  # Leaves a newer offer alone
+  def handle_info({:expire_undo, completion_id}, socket) do
+    case socket.assigns.undo do
+      %{completion_id: ^completion_id} -> {:noreply, assign(socket, undo: nil)}
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_info(:check_day, socket) do
     if Habits.today(socket.assigns.current_scope) == socket.assigns.today,
       do: {:noreply, socket},
       else: {:noreply, load_habits(socket)}
+  end
+
+  # The tile is updated by the :habits_changed message that follows
+  defp complete(socket, habit) do
+    case Habits.complete_habit(socket.assigns.current_scope, habit) do
+      {:ok, completion} ->
+        socket
+        |> clear_flash()
+        |> assign(pinned_id: nil)
+        |> offer_undo(completion, "Done today: #{habit.name}")
+
+      {:error, _already_recorded} ->
+        socket
+        |> assign(pinned_id: nil)
+        |> put_flash(:info, "Today is already recorded for #{habit.name}.")
+    end
+  end
+
+  defp offer_undo(socket, completion, message) do
+    Process.send_after(self(), {:expire_undo, completion.id}, @undo_ms)
+    assign(socket, undo: %{completion_id: completion.id, message: message})
   end
 
   defp load_habits(socket) do
