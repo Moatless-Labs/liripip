@@ -271,20 +271,30 @@ defmodule Liripip.Accounts do
     with {:ok, changed} <-
            user |> change_user_email(attrs) |> Ecto.Changeset.apply_action(:update),
          by_email = {:email_change_email, email_key(changed.email)},
-         :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
-      case deliver_user_update_email_instructions(changed, user.email, update_email_url_fun) do
-        {:ok, _email} ->
-          {:ok, :confirmation_sent}
-
-        {:error, reason} ->
-          Logger.error("Could not send an email change message: #{inspect(reason)}")
-          # Nothing arrived, so there is no inbox to protect
-          RateLimit.reset(by_email, @email_changes_per_email)
-          {:error, :not_sent}
-      end
+         :ok <-
+           send_limited(by_email, @email_changes_per_email, fn ->
+             deliver_user_update_email_instructions(changed, user.email, update_email_url_fun)
+           end) do
+      {:ok, :confirmation_sent}
     else
       {:error, {:rate_limited, seconds}} -> {:error, {:email_rate_limited, seconds}}
-      {:error, changeset} -> {:error, changeset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Sends an email unless its address already got too many
+  defp send_limited(key, limit, deliver) do
+    with :ok <- RateLimit.attempt(key, limit) do
+      case deliver.() do
+        {:ok, _email} ->
+          :ok
+
+        {:error, reason} ->
+          Logger.error("Could not send an email: #{inspect(reason)}")
+          # Nothing arrived, so there is no inbox to protect
+          RateLimit.reset(key, limit)
+          {:error, :not_sent}
+      end
     end
   end
 
