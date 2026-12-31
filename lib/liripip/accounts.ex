@@ -63,7 +63,12 @@ defmodule Liripip.Accounts do
   ## User registration
 
   @doc """
-  Registers a user.
+  Whether people can create their own accounts on this installation.
+  """
+  def signup_enabled?, do: Application.fetch_env!(:liripip, :signup_enabled)
+
+  @doc """
+  Registers a user, unless public signup is turned off.
 
   A `timezone` that is missing or unknown becomes UTC: it is detected by the
   browser, so the person signing up could not fix an error about it.
@@ -78,6 +83,13 @@ defmodule Liripip.Accounts do
 
   """
   def register_user(attrs, timezone \\ nil) do
+    if signup_enabled?(), do: create_user(attrs, timezone), else: {:error, :signup_disabled}
+  end
+
+  @doc """
+  Creates a user whether or not public signup is on. For administrators.
+  """
+  def create_user(attrs, timezone \\ nil) do
     timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
 
     %User{timezone: timezone}

@@ -1,6 +1,8 @@
 defmodule LiripipWeb.UserLive.Login do
   use LiripipWeb, :live_view
 
+  alias Liripip.Accounts
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -12,7 +14,8 @@ defmodule LiripipWeb.UserLive.Login do
             <:subtitle>
               <%= if @current_scope do %>
                 You need to reauthenticate to perform sensitive actions on your account.
-              <% else %>
+              <% end %>
+              <%= if !@current_scope && Accounts.signup_enabled?() do %>
                 Don't have an account? <.link
                   navigate={~p"/users/register"}
                   class="font-semibold text-brand hover:underline"

@@ -100,6 +100,18 @@ if config_env() == :prod do
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
 
+  case System.get_env("LIRIPIP_SIGNUP_ENABLED", "true") do
+    "true" ->
+      config :liripip, :signup_enabled, true
+
+    "false" ->
+      config :liripip, :signup_enabled, false
+
+    # A typo must not silently leave signup open
+    other ->
+      raise "LIRIPIP_SIGNUP_ENABLED must be true or false, got: #{inspect(other)}"
+  end
+
   # Email is optional. Without SMTP_HOST, password reset by email is
   # unavailable and an administrator resets passwords instead.
   smtp_host = System.get_env("SMTP_HOST")

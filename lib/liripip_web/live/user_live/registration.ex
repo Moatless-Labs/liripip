@@ -65,6 +65,16 @@ defmodule LiripipWeb.UserLive.Registration do
   end
 
   def mount(_params, _session, socket) do
+    if Accounts.signup_enabled?(), do: mount_form(socket), else: {:ok, reject_signup(socket)}
+  end
+
+  defp reject_signup(socket) do
+    socket
+    |> put_flash(:error, "Signup is closed on this site. Ask whoever runs it for an account.")
+    |> push_navigate(to: ~p"/users/log-in")
+  end
+
+  defp mount_form(socket) do
     changeset = Accounts.change_user_registration(%User{})
 
     timezone = get_connect_params(socket)["timezone"]
@@ -83,6 +93,9 @@ defmodule LiripipWeb.UserLive.Registration do
         # the same credentials to the session controller to finish logging in.
         changeset = Accounts.change_user_registration(%User{}, user_params)
         {:noreply, socket |> assign(:trigger_submit, true) |> assign_form(changeset)}
+
+      {:error, :signup_disabled} ->
+        {:noreply, reject_signup(socket)}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign_form(socket, changeset)}
