@@ -78,6 +78,24 @@ defmodule Liripip.AccountsTest do
       assert {:ok, _} = Accounts.log_in(other.email, valid_user_password(), visitor)
     end
 
+    test "counts every spelling that finds the account together", %{visitor: visitor} do
+      user = user_fixture(email: "i#{unique_user_email()}")
+      lookalike = String.replace_prefix(user.email, "i", "İ")
+      # Depends on the locale of the database
+      same_account? = Accounts.get_user_by_email(lookalike) != nil
+
+      fail(user.email, visitor, 9)
+      result = Accounts.log_in(lookalike, "wrong", visitor)
+      assert match?({:error, {:rate_limited, _}}, result) == same_account?
+    end
+
+    test "keeps little in memory for a huge email", %{visitor: visitor} do
+      huge = "a" <> String.duplicate("\u0301", 100_000)
+      before = :ets.info(Liripip.RateLimit, :memory)
+      Accounts.log_in(huge, "wrong", visitor)
+      assert (:ets.info(Liripip.RateLimit, :memory) - before) * 8 < 50_000
+    end
+
     test "treats emails without an account the same" do
       assert {:error, {:rate_limited, _}} = fail(unique_user_email(), make_ref(), 10)
     end
@@ -116,6 +134,19 @@ defmodule Liripip.AccountsTest do
       assert seconds in 3595..3600
       refute Accounts.get_user_by_email(attrs.email)
       assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+    end
+
+    test "forgets failed logins from before the account existed" do
+      attrs = valid_user_attributes()
+      for _ <- 1..11, do: Accounts.log_in(attrs.email, "wrong", make_ref())
+      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+      assert {:ok, _} = Accounts.log_in(attrs.email, attrs.password, make_ref())
+    end
+
+    test "doesn't say that an email is taken without counting it" do
+      attrs = %{email: user_fixture().email, password: "short"}
+      assert {:error, changeset} = Accounts.register_user(attrs, nil, make_ref())
+      assert Map.keys(errors_on(changeset)) == [:password]
     end
 
     test "counts taken emails but not incomplete forms" do
@@ -282,6 +313,42 @@ defmodule Liripip.AccountsTest do
 
       assert Repo.get!(User, user.id).email == user.email
       assert Repo.get_by(UserToken, user_id: user.id)
+    end
+  end
+
+  describe "request_email_change/3" do
+    defp change_email(user, email),
+      do: Accounts.request_email_change(user, %{email: email}, & &1)
+
+    test "sends 3 messages to one address, whoever asks" do
+      email = unique_user_email()
+
+      for _ <- 1..3 do
+        assert change_email(user_fixture(), email) == {:ok, :confirmation_sent}
+        assert_received {:email, %{to: [{_, ^email}]}}
+      end
+
+      assert {:error, {:email_rate_limited, _}} = change_email(user_fixture(), email)
+      refute_received {:email, _}
+    end
+
+    test "refuses an account after 10 changes, not counting mistakes" do
+      user = user_fixture()
+      taken = user_fixture().email
+
+      for _ <- 1..11 do
+        assert {:error, %Ecto.Changeset{}} = change_email(user, "oops")
+        assert {:error, changeset} = change_email(user, user.email)
+        assert %{email: ["did not change"]} = errors_on(changeset)
+      end
+
+      for _ <- 1..10 do
+        assert {:error, changeset} = change_email(user, taken)
+        assert %{email: ["has already been taken"]} = errors_on(changeset)
+      end
+
+      assert {:error, {:rate_limited, _}} = change_email(user, taken)
+      assert {:ok, _} = change_email(user_fixture(), unique_user_email())
     end
   end
 

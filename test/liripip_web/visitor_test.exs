@@ -2,7 +2,11 @@ defmodule LiripipWeb.VisitorTest do
   # Not async: the setting is global.
   use LiripipWeb.ConnCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias LiripipWeb.Visitor
+
+  @moduletag :capture_log
 
   defp trust(count) do
     Application.put_env(:liripip, :trusted_proxies, count)
@@ -36,6 +40,29 @@ defmodule LiripipWeb.VisitorTest do
 
     trust(2)
     assert id("9.9.9.9", ["1.1.1.1"]) == id("9.9.9.9")
+  end
+
+  describe "a setting that looks wrong" do
+    setup do
+      :persistent_term.erase(Visitor)
+      :ok
+    end
+
+    test "is logged once when a proxy isn't trusted" do
+      log = capture_log(fn -> for _ <- 1..3, do: id("10.0.0.1", ["1.1.1.1"]) end)
+      assert length(String.split(log, "LIRIPIP_TRUSTED_PROXIES is 0")) == 2
+    end
+
+    test "is logged when a proxy didn't pass the address on" do
+      trust(2)
+      assert capture_log(fn -> id("10.0.0.1", ["1.1.1.1"]) end) =~ "passed through only 1"
+    end
+
+    test "isn't logged when all is well" do
+      assert capture_log(fn -> id("1.1.1.1") end) == ""
+      trust(1)
+      assert capture_log(fn -> id("10.0.0.1", ["6.6.6.6, 1.1.1.1"]) end) == ""
+    end
   end
 
   test "treats an IPv6 network as one visitor" do

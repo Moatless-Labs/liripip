@@ -10,6 +10,7 @@ defmodule LiripipWeb.Visitor do
   """
 
   import Bitwise
+  require Logger
 
   @doc """
   An identifier for the visitor's network. In a LiveView, only call it on mount.
@@ -25,23 +26,47 @@ defmodule LiripipWeb.Visitor do
 
   defp id(peer_data, headers) do
     trusted = Application.fetch_env!(:liripip, :trusted_proxies)
-    network(forwarded_address(headers, trusted) || peer_data.address)
+    forwarded = for {"x-forwarded-for", value} <- headers, do: value
+    addresses = forwarded |> Enum.join(",") |> String.split(",", trim: true)
+    warn_if_misconfigured(length(addresses), trusted)
+
+    network(forwarded_address(addresses, trusted) || peer_data.address)
   end
 
-  defp forwarded_address(_headers, 0), do: nil
+  defp forwarded_address(_addresses, 0), do: nil
 
-  defp forwarded_address(headers, trusted) do
-    address =
-      for({"x-forwarded-for", value} <- headers, do: value)
-      |> Enum.join(",")
-      |> String.split(",")
-      |> Enum.at(-trusted, "")
-      |> String.trim()
-      |> String.to_charlist()
+  defp forwarded_address(addresses, trusted) do
+    address = addresses |> Enum.at(-trusted, "") |> String.trim() |> String.to_charlist()
 
     case :inet.parse_strict_address(address) do
       {:ok, address} -> address
       {:error, _} -> nil
+    end
+  end
+
+  defp warn_if_misconfigured(count, 0) when count > 0 do
+    warn_once("""
+    A request has an X-Forwarded-For header, but LIRIPIP_TRUSTED_PROXIES is 0. \
+    If Liripip is behind a reverse proxy, all visitors now count as one and can \
+    lock each other out. See "Behind a reverse proxy" in README.md.\
+    """)
+  end
+
+  defp warn_if_misconfigured(count, trusted) when count < trusted do
+    warn_once("""
+    LIRIPIP_TRUSTED_PROXIES is #{trusted}, but a request passed through only #{count}, \
+    going by its X-Forwarded-For header. If this is how visitors reach Liripip, they \
+    count as one and can lock each other out. See "Behind a reverse proxy" in README.md.\
+    """)
+  end
+
+  defp warn_if_misconfigured(_count, _trusted), do: :ok
+
+  # Visitors can cause these warnings, so they must not be able to fill the log
+  defp warn_once(message) do
+    unless :persistent_term.get(__MODULE__, false) do
+      :persistent_term.put(__MODULE__, true)
+      Logger.warning(message)
     end
   end
 

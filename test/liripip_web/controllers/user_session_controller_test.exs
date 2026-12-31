@@ -97,6 +97,20 @@ defmodule LiripipWeb.UserSessionControllerTest do
     end
   end
 
+  describe "POST /users/update-password" do
+    test "returns to settings, also a while after logging in", %{conn: conn, user: user} do
+      logged_in_at = DateTime.add(DateTime.utc_now(:second), -15, :minute)
+
+      conn =
+        conn
+        |> log_in_user(user, token_authenticated_at: logged_in_at)
+        |> post(~p"/users/update-password", %{"user" => %{"password" => "a brand new one"}})
+
+      assert redirected_to(conn) == ~p"/users/settings"
+      assert conn |> get(~p"/users/settings") |> html_response(200) =~ "Password updated"
+    end
+  end
+
   describe "DELETE /users/log-out" do
     test "logs the user out", %{conn: conn, user: user} do
       conn = conn |> log_in_user(user) |> delete(~p"/users/log-out")

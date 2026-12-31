@@ -4,6 +4,7 @@ defmodule Liripip.Accounts do
   """
 
   import Ecto.Query, warn: false
+  require Logger
   alias Liripip.RateLimit
   alias Liripip.Repo
 
@@ -16,6 +17,8 @@ defmodule Liripip.Accounts do
   @signups_per_visitor {10, :timer.hours(1)}
   @password_resets_per_email {3, :timer.hours(1)}
   @password_resets_per_visitor {20, :timer.hours(1)}
+  @email_changes_per_account {10, :timer.hours(1)}
+  @email_changes_per_email {3, :timer.hours(1)}
 
   ## Database getters
 
@@ -62,12 +65,10 @@ defmodule Liripip.Accounts do
   reveal which ones exist.
   """
   def log_in(email, password, visitor) when is_binary(email) and is_binary(password) do
-    by_visitor = {:log_in_visitor, visitor}
-    by_account = log_in_account_key(email)
-
     # The visitor comes first, so that one who is refused can't go on to use up
     # the attempts of other people's accounts
-    with :ok <- RateLimit.attempt(by_visitor, @logins_per_visitor),
+    with :ok <- RateLimit.attempt({:log_in_visitor, visitor}, @logins_per_visitor),
+         by_account = {:log_in_account, email_key(email)},
          :ok <- RateLimit.attempt(by_account, @failed_logins_per_account) do
       if user = get_user_by_email_and_password(email, password) do
         RateLimit.reset(by_account, @failed_logins_per_account)
@@ -78,9 +79,13 @@ defmodule Liripip.Accounts do
     end
   end
 
-  # Emails are case-insensitive, and longer ones than this can't have an account
-  defp log_in_account_key(email), do: {:log_in_account, normalize_email(email)}
-  defp normalize_email(email), do: email |> String.slice(0, 160) |> String.downcase()
+  # The same for every spelling that finds the same account. Only the database
+  # knows which those are, because its idea of lowercase depends on its locale.
+  # Hashed because the text can be as long as a request may be.
+  defp email_key(email) do
+    %{rows: [[lowercase]]} = Repo.query!("SELECT lower($1::text)", [email], log: false)
+    :crypto.hash(:sha256, lowercase)
+  end
 
   @doc """
   Gets a single user.
@@ -124,18 +129,16 @@ defmodule Liripip.Accounts do
 
   """
   def register_user(attrs, timezone, visitor) do
-    cond do
-      not signup_enabled?() ->
-        {:error, :signup_disabled}
-
-      # Correcting mistakes in the form doesn't use up attempts. Trying an
-      # email that is taken does, since the answer reveals who has an account.
-      not change_user_registration(%User{}, attrs).valid? ->
-        create_user(attrs, timezone)
-
-      true ->
-        with :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
-             do: create_user(attrs, timezone)
+    # Correcting mistakes in the form doesn't use up attempts, so it must not
+    # tell whether the email is taken either.
+    with true <- signup_enabled?() || {:error, :signup_disabled},
+         {:ok, _} <-
+           %User{} |> change_user_registration(attrs) |> Ecto.Changeset.apply_action(:insert),
+         :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
+         {:ok, user} <- create_user(attrs, timezone) do
+      # Trying to log in before having an account shouldn't keep the owner out
+      RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
+      {:ok, user}
     end
   end
 
@@ -228,12 +231,65 @@ defmodule Liripip.Accounts do
   """
   def mail_enabled?, do: Application.fetch_env!(:liripip, :mail_enabled)
 
-  @doc """
-  Updates the user email without confirming the new address.
+  @doc ~S"""
+  Changes the email of a user, after they confirm the new one if mail is on.
 
-  For installations that cannot send email. Callers must have checked sudo mode.
+  Refused with `:rate_limited` after too many changes to one account, and with
+  `:email_rate_limited` after too many messages to one address, which other
+  people may have caused. Returns `{:error, :not_sent}` if the mail server fails.
+
+  ## Examples
+
+      iex> request_email_change(user, attrs, &url(~p"/users/settings/confirm-email/#{&1}"))
+      {:ok, :confirmation_sent}
+
   """
-  def update_user_email_without_confirmation(user, attrs) do
+  def request_email_change(%User{} = user, attrs, update_email_url_fun) do
+    # Like at signup, mistakes don't count, but asking whether an email is taken does
+    with {:ok, _} <- user |> check_new_email(attrs) |> Ecto.Changeset.apply_action(:update),
+         :ok <- RateLimit.attempt({:email_change_account, user.id}, @email_changes_per_account) do
+      if mail_enabled?(),
+        do: send_email_change(user, attrs, update_email_url_fun),
+        else:
+          with(
+            {:ok, _} <- update_user_email_without_confirmation(user, attrs),
+            do: {:ok, :changed}
+          )
+    end
+  end
+
+  # Finds the mistakes that say nothing about other accounts
+  defp check_new_email(user, attrs) do
+    changeset = change_user_email(user, attrs, validate_unique: false)
+
+    if Ecto.Changeset.changed?(changeset, :email),
+      do: changeset,
+      else: change_user_email(user, attrs)
+  end
+
+  defp send_email_change(user, attrs, update_email_url_fun) do
+    with {:ok, changed} <-
+           user |> change_user_email(attrs) |> Ecto.Changeset.apply_action(:update),
+         by_email = {:email_change_email, email_key(changed.email)},
+         :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
+      case deliver_user_update_email_instructions(changed, user.email, update_email_url_fun) do
+        {:ok, _email} ->
+          {:ok, :confirmation_sent}
+
+        {:error, reason} ->
+          Logger.error("Could not send an email change message: #{inspect(reason)}")
+          # Nothing arrived, so there is no inbox to protect
+          RateLimit.reset(by_email, @email_changes_per_email)
+          {:error, :not_sent}
+      end
+    else
+      {:error, {:rate_limited, seconds}} -> {:error, {:email_rate_limited, seconds}}
+      {:error, changeset} -> {:error, changeset}
+    end
+  end
+
+  # For installations that cannot send mail
+  defp update_user_email_without_confirmation(user, attrs) do
     user
     |> User.email_changeset(attrs)
     |> Repo.update()
@@ -272,7 +328,7 @@ defmodule Liripip.Accounts do
     with {:ok, _} = result <-
            user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
       # Failed attempts at the old password shouldn't keep the owner out
-      RateLimit.reset(log_in_account_key(user.email), @failed_logins_per_account)
+      RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
       result
     end
   end
@@ -296,7 +352,7 @@ defmodule Liripip.Accounts do
            RateLimit.attempt({:password_reset_visitor, visitor}, @password_resets_per_visitor),
          :ok <-
            RateLimit.attempt(
-             {:password_reset_email, normalize_email(email)},
+             {:password_reset_email, email_key(email)},
              @password_resets_per_email
            ),
          %User{} = user <- get_user_by_email(email) do

@@ -4,6 +4,7 @@ defmodule LiripipWeb.UserLive.Settings do
   on_mount {LiripipWeb.UserAuth, :require_sudo_mode}
 
   alias Liripip.Accounts
+  alias LiripipWeb.Wait
 
   @impl true
   def render(assigns) do
@@ -155,10 +156,37 @@ defmodule LiripipWeb.UserLive.Settings do
     user = socket.assigns.current_scope.user
     true = Accounts.sudo_mode?(user)
 
-    if Accounts.mail_enabled?() do
-      send_email_confirmation(socket, user, user_params)
-    else
-      update_email(socket, user, user_params)
+    url_fun = &url(~p"/users/settings/confirm-email/#{&1}")
+    # An earlier try may have ended differently
+    socket = clear_flash(socket)
+
+    case Accounts.request_email_change(user, user_params, url_fun) do
+      {:ok, :confirmation_sent} ->
+        info = "A link to confirm your email change has been sent to the new address."
+        {:noreply, put_flash(socket, :info, info)}
+
+      {:ok, :changed} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Email changed successfully.")
+         |> push_navigate(to: ~p"/users/settings")}
+
+      {:error, {:rate_limited, seconds}} ->
+        message = "Too many email changes. Try again in #{Wait.in_words(seconds)}."
+        {:noreply, put_flash(socket, :error, message)}
+
+      {:error, {:email_rate_limited, seconds}} ->
+        message =
+          "Too many messages were sent to that address. Try again in #{Wait.in_words(seconds)}."
+
+        {:noreply, put_flash(socket, :error, message)}
+
+      {:error, :not_sent} ->
+        message = "The confirmation email couldn't be sent, so nothing has changed."
+        {:noreply, put_flash(socket, :error, message)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :email_form, to_form(changeset))}
     end
   end
 
@@ -185,36 +213,6 @@ defmodule LiripipWeb.UserLive.Settings do
 
       changeset ->
         {:noreply, assign(socket, password_form: to_form(changeset, action: :insert))}
-    end
-  end
-
-  defp send_email_confirmation(socket, user, user_params) do
-    case Accounts.change_user_email(user, user_params) do
-      %{valid?: true} = changeset ->
-        Accounts.deliver_user_update_email_instructions(
-          Ecto.Changeset.apply_action!(changeset, :insert),
-          user.email,
-          &url(~p"/users/settings/confirm-email/#{&1}")
-        )
-
-        info = "A link to confirm your email change has been sent to the new address."
-        {:noreply, socket |> put_flash(:info, info)}
-
-      changeset ->
-        {:noreply, assign(socket, :email_form, to_form(changeset, action: :insert))}
-    end
-  end
-
-  defp update_email(socket, user, user_params) do
-    case Accounts.update_user_email_without_confirmation(user, user_params) do
-      {:ok, _user} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Email changed successfully.")
-         |> push_navigate(to: ~p"/users/settings")}
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, :email_form, to_form(changeset))}
     end
   end
 end
