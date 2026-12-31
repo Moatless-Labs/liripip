@@ -30,7 +30,41 @@ defmodule LiripipWeb.HabitLive.Index do
         </p>
       </div>
 
-      <ul :if={@habits != []} id="habits" class="tiles">
+      <%!-- No recovery: a page that reconnects could undo a choice from another device --%>
+      <.form
+        :if={match?([_, _ | _], @habits)}
+        for={@sort_form}
+        id="sort-form"
+        class="sort-form"
+        phx-change="sort"
+        phx-submit="sort"
+        phx-auto-recover="ignore"
+        phx-hook=".SortForm"
+        data-sort={@sort_form[:sort].value}
+      >
+        <.input
+          field={@sort_form[:sort]}
+          type="select"
+          label="Sort by"
+          options={[Urgency: :urgency, "Due date": :due_date, Name: :name, "Last done": :last_done]}
+          class="select w-auto"
+        />
+      </.form>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".SortForm">
+        // LiveView leaves a focused menu alone, so it would keep showing the old
+        // order after another tab or device changed it. A choice made without a
+        // connection is lost, and the menu must not look as if it was saved.
+        export default {
+          mounted() { this.showSaved() },
+          reconnected() { this.showSaved() },
+          updated() { this.showSaved() },
+          showSaved() {
+            this.el.querySelector("select").value = this.el.dataset.sort
+          }
+        }
+      </script>
+
+      <ul :if={@habits != []} id="habits" class="tiles" phx-hook=".Tiles">
         <.tile_slot
           :for={habit <- @habits}
           :key={habit.id}
@@ -41,6 +75,23 @@ defmodule LiripipWeb.HabitLive.Index do
           today={@today}
         />
       </ul>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Tiles">
+        // A tile that only moves isn't updated itself, so its open details need
+        // to be told. Other updates must not reach them: see keepInView.
+        export default {
+          mounted() { this.order = this.currentOrder() },
+          updated() {
+            const order = this.currentOrder()
+            if (order === this.order) return
+            this.order = order
+            this.el.querySelector(".is-pinned")?.dispatchEvent(new Event("tile:moved"))
+          },
+          currentOrder() {
+            return Array.from(this.el.children, (tile) => tile.id).join()
+          }
+        }
+      </script>
 
       <p :if={@any_archived?} class="mt-6">
         <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
@@ -194,6 +245,12 @@ defmodule LiripipWeb.HabitLive.Index do
     end
   end
 
+  # The page is updated by the :habits_changed message that follows
+  def handle_event("sort", params, socket) do
+    {:ok, _sort} = Habits.put_sort(socket.assigns.current_scope, params["sort"])
+    {:noreply, socket}
+  end
+
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
@@ -325,11 +382,13 @@ defmodule LiripipWeb.HabitLive.Index do
   defp load_habits(socket) do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
+    sort = Habits.get_sort(scope)
 
     socket =
       assign(socket,
         today: today,
-        habits: Habits.list_habits(scope, today),
+        habits: Habits.list_habits(scope, today, sort),
+        sort_form: to_form(%{"sort" => sort}, id: "sort"),
         any_archived?: Habits.any_archived?(scope)
       )
 

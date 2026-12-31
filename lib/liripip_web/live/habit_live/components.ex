@@ -98,6 +98,7 @@ defmodule LiripipWeb.HabitLive.Components do
               this.lastFocused = event.target
               this.place()
             })
+            this.el.addEventListener("tile:moved", () => this.updated())
             this.place()
 
             // LiveView has no binding for double clicks. The two clicks also
