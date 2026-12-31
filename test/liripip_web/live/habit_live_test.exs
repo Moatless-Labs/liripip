@@ -378,6 +378,17 @@ defmodule LiripipWeb.HabitLiveTest do
       assert {[_, _], false} = Habits.list_completions(scope, habit, 5)
     end
 
+    test "a day can't be removed once the habit is archived", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      {:ok, completion} = Habits.complete_habit(scope, habit)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+
+      assert render_click(lv, "remove_completion", %{"id" => completion.id}) =~
+               "This habit was archived or deleted."
+
+      assert Liripip.Repo.reload(completion)
+    end
+
     test "says when undoing fails", %{lv: lv, scope: scope, habit: habit} do
       lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
       {:ok, _} = Habits.delete_habit(scope, habit)

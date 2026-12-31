@@ -167,6 +167,7 @@ defmodule LiripipWeb.HabitLive.Index do
        |> clear_flash()
        |> offer_undo("Removed #{Format.date(date)}: #{habit.name}", {:removed, completion})}
     else
+      {:error, :archived} -> {:noreply, put_not_found(socket)}
       # Another tab removed it or its siblings, and the history will catch up
       _ -> {:noreply, socket}
     end
@@ -312,7 +313,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
   defp revert({:completed, completion}, scope) do
     # Another tab may have removed it already
-    with {:error, :not_found} <- Habits.delete_completion(scope, completion.id),
+    with {:error, :not_found} <- Habits.undo_complete_habit(scope, completion),
          do: {:ok, completion}
   end
 

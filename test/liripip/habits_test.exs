@@ -134,6 +134,17 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  test "archived habits keep their days, except when undoing", %{scope: scope} do
+    habit = habit_fixture(scope, days_ago: 4)
+    {:ok, completion} = Habits.complete_habit(scope, habit)
+    {:ok, _} = Habits.archive_habit(scope, habit)
+
+    assert Habits.delete_completion(scope, completion.id) == {:error, :archived}
+    assert Repo.reload(completion)
+    assert {:ok, _} = Habits.undo_complete_habit(scope, completion)
+    refute Repo.reload(completion)
+  end
+
   describe "undo_delete_completion/2" do
     setup %{scope: scope} do
       habit = habit_fixture(scope, days_ago: 4)

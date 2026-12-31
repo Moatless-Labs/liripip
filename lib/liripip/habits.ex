@@ -239,9 +239,20 @@ defmodule Liripip.Habits do
   Deletes a completion that was recorded by mistake, and returns it.
 
   The only completion of a habit can't be deleted, since the due date would
-  have nothing to count from.
+  have nothing to count from. Returns `{:error, :archived}` if the habit is
+  archived.
   """
-  def delete_completion(%Scope{} = scope, completion_id) do
+  def delete_completion(%Scope{} = scope, completion_id),
+    do: do_delete_completion(scope, completion_id, false)
+
+  @doc """
+  Takes back a completion that was just recorded, also if the habit was archived
+  in the meantime.
+  """
+  def undo_complete_habit(%Scope{} = scope, %Completion{id: id}),
+    do: do_delete_completion(scope, id, true)
+
+  defp do_delete_completion(scope, completion_id, archived_too?) do
     Repo.transact(fn ->
       # Locking the habit stops two deletions from each leaving the other's completion
       completion =
@@ -249,11 +260,13 @@ defmodule Liripip.Habits do
           from c in Completion,
             join: h in assoc(c, :habit),
             where: h.user_id == ^scope.user.id and c.id == ^completion_id,
+            preload: [habit: h],
             lock: fragment("FOR UPDATE OF ?", h)
         )
 
       cond do
         is_nil(completion) -> {:error, :not_found}
+        completion.habit.archived_at && not archived_too? -> {:error, :archived}
         only_completion?(completion) -> {:error, :only_completion}
         true -> Repo.delete(completion, allow_stale: true)
       end
