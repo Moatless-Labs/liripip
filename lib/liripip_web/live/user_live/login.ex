@@ -18,7 +18,7 @@ defmodule LiripipWeb.UserLive.Login do
               <%= if !@current_scope && Accounts.signup_enabled?() do %>
                 Don't have an account? <.link
                   navigate={~p"/users/register"}
-                  class="font-semibold text-brand hover:underline"
+                  class="font-bold underline"
                   phx-no-format
                 >Sign up</.link> for an account now.
               <% end %>
@@ -53,7 +53,7 @@ defmodule LiripipWeb.UserLive.Login do
             required
           />
           <.button class="btn btn-primary w-full" name={@form[:remember_me].name} value="true">
-            Log in and stay logged in <span aria-hidden="true">→</span>
+            Log in and stay logged in
           </.button>
           <.button class="btn btn-primary btn-soft w-full mt-2">
             Log in only this time
