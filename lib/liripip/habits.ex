@@ -141,6 +141,26 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Lists the latest completions of a habit, newest first.
+
+  Returns at most `limit` of them, and whether there are older ones.
+  """
+  def list_completions(%Scope{} = scope, %Habit{} = habit, limit) do
+    authorize!(scope, habit)
+
+    {completions, older} =
+      from(c in Completion,
+        where: c.habit_id == ^habit.id,
+        order_by: [desc: c.completed_on],
+        limit: ^(limit + 1)
+      )
+      |> Repo.all()
+      |> Enum.split(limit)
+
+    {completions, older != []}
+  end
+
+  @doc """
   Deletes a completion that was recorded by mistake, and returns it.
 
   The only completion of a habit can't be deleted, since the due date would

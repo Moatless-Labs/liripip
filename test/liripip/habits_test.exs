@@ -100,6 +100,23 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  describe "list_completions/3" do
+    test "gives the newest first and says if there are more", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 4)
+      habit_fixture(scope, name: "other")
+      days = [today, Date.add(today, -4), Date.add(today, -6)]
+
+      for day <- [Date.add(today, -6), today],
+          do: {:ok, _} = Habits.complete_habit(scope, habit, %{completed_on: day})
+
+      assert {completions, false} = Habits.list_completions(scope, habit, 3)
+      assert Enum.map(completions, & &1.completed_on) == days
+
+      assert {completions, true} = Habits.list_completions(scope, habit, 2)
+      assert Enum.map(completions, & &1.completed_on) == Enum.take(days, 2)
+    end
+  end
+
   describe "delete_completion/2" do
     test "goes back to the previous completion", %{scope: scope, today: today} do
       habit = habit_fixture(scope, days_ago: 4)
@@ -137,6 +154,7 @@ defmodule Liripip.HabitsTest do
     assert_raise FunctionClauseError, fn -> Habits.change_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.delete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end
     assert {:error, :not_found} = Habits.delete_completion(scope, completion.id)
 
     # Naming another owner in the attributes has no effect
