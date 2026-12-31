@@ -15,7 +15,11 @@ defmodule Liripip.Habits.Habit do
     field :last_completed_on, :date, virtual: true
     field :urgency, :any, virtual: true
 
+    # Puts the habit in a group that is created along with it
+    field :new_group_name, :string, virtual: true
+
     belongs_to :user, Liripip.Accounts.User
+    belongs_to :group, Liripip.Habits.Group
     has_many :completions, Liripip.Habits.Completion
 
     timestamps(type: :utc_datetime)
@@ -24,12 +28,20 @@ defmodule Liripip.Habits.Habit do
   @doc false
   def changeset(habit, attrs) do
     habit
-    |> cast(attrs, [:name, :interval_count, :interval_unit])
+    |> cast(attrs, [:name, :interval_count, :interval_unit, :group_id, :new_group_name])
     |> update_change(:name, &(&1 && String.trim(&1)))
     |> validate_required([:name, :interval_count, :interval_unit])
     |> validate_length(:name, max: 100)
     |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
+    |> validate_new_group_name()
+    |> foreign_key_constraint(:group_id, message: "This group was deleted.")
   end
+
+  # Sending the field at all means that a new group is wanted
+  defp validate_new_group_name(%{params: %{"new_group_name" => _}} = changeset),
+    do: validate_required(changeset, [:new_group_name])
+
+  defp validate_new_group_name(changeset), do: changeset
 
   @doc """
   A changeset for a new habit, which also needs the day it was last done.

@@ -25,4 +25,9 @@ defmodule Liripip.HabitsFixtures do
 
     Habits.get_habit(scope, habit.id, today)
   end
+
+  def group_fixture(scope, name) do
+    {:ok, group} = Habits.create_group(scope, %{name: name})
+    group
+  end
 end

@@ -19,6 +19,21 @@ defmodule LiripipWeb.HabitLive.Format do
   def confirm_delete(habit),
     do: "Delete \u201C#{habit.name}\u201D and its history? This can't be undone."
 
+  def habit_count(%{habit_count: 0}), do: "No habits"
+  def habit_count(%{habit_count: n, archived_count: 0}), do: count(n, "habit")
+  def habit_count(%{habit_count: n, archived_count: a}), do: "#{count(n, "habit")}, #{a} archived"
+
+  def confirm_delete_group(%{name: name, habit_count: count}) do
+    habits =
+      case count do
+        0 -> "It has no habits."
+        1 -> "Its habit stays and becomes ungrouped."
+        n -> "Its #{n} habits stay and become ungrouped."
+      end
+
+    "Delete the group \u201C#{name}\u201D? #{habits}"
+  end
+
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{n} #{noun}s"
 end

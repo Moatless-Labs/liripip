@@ -64,17 +64,33 @@ defmodule LiripipWeb.HabitLive.Index do
         }
       </script>
 
-      <ul :if={@habits != []} id="habits" class="tiles" phx-hook=".Tiles">
-        <.tile_slot
-          :for={habit <- @habits}
-          :key={habit.id}
-          habit={habit}
-          pinned={habit.id == @pinned_id}
-          completion_form={habit.id == @pinned_id && @completion_form}
-          history={if(habit.id == @pinned_id, do: @history)}
-          today={@today}
-        />
-      </ul>
+      <div :if={@habits != []} id="habits" class="habits" phx-hook=".Tiles">
+        <section
+          :for={{group, habits} <- @sections}
+          :key={group && group.id}
+          id={section_id(group)}
+          aria-labelledby={"#{section_id(group)}-name"}
+        >
+          <%!-- Without groups in use there is nothing to tell apart --%>
+          <h2
+            id={"#{section_id(group)}-name"}
+            class={if(match?([{nil, _}], @sections), do: "sr-only", else: "section-name")}
+          >
+            {if(group, do: group.name, else: "Ungrouped")}
+          </h2>
+          <ul class="tiles">
+            <.tile_slot
+              :for={habit <- habits}
+              :key={habit.id}
+              habit={habit}
+              pinned={habit.id == @pinned_id}
+              completion_form={habit.id == @pinned_id && @completion_form}
+              history={if(habit.id == @pinned_id, do: @history)}
+              today={@today}
+            />
+          </ul>
+        </section>
+      </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Tiles">
         // A tile that only moves isn't updated itself, so its open details need
@@ -88,13 +104,21 @@ defmodule LiripipWeb.HabitLive.Index do
             this.el.querySelector(".is-pinned")?.dispatchEvent(new Event("tile:moved"))
           },
           currentOrder() {
-            return Array.from(this.el.children, (tile) => tile.id).join()
+            return Array.from(this.el.querySelectorAll("section, .tile-slot"), (el) => el.id).join()
           }
         }
       </script>
 
-      <p :if={@any_archived?} class="mt-6">
-        <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
+      <p :if={@groups != [] or @any_archived?} class="mt-6 flex gap-5">
+        <.link :if={@groups != []} id="groups-link" navigate={~p"/groups"} class="underline">
+          Groups
+        </.link>
+        <.link
+          :if={@any_archived?}
+          id="archived-link"
+          navigate={~p"/habits/archived"}
+          class="underline"
+        >
           Archived habits
         </.link>
       </p>
@@ -103,7 +127,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} />
+          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} />
           <.input
             field={@form[:last_completed_on]}
             type="date"
@@ -117,13 +141,16 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :edit} id="habit-dialog" title="Edit habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} />
+          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} />
           <.button variant="primary" phx-disable-with="Saving...">Save changes</.button>
         </.form>
       </.dialog>
     </Layouts.app>
     """
   end
+
+  defp section_id(nil), do: "ungrouped"
+  defp section_id(group), do: "group-#{group.id}"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -135,12 +162,13 @@ defmodule LiripipWeb.HabitLive.Index do
     {:ok,
      socket
      |> assign(page_title: "Your habits", pinned_id: nil, completion_form: nil, undo: nil)
-     |> assign(history: nil, history_limit: @history_step)
+     |> assign(history: nil, history_limit: @history_step, new_group?: false)
      |> load_habits()}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
+    socket = assign(socket, new_group?: false)
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
@@ -265,6 +293,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
   def handle_event("validate", %{"habit" => params}, socket) do
     scope = socket.assigns.current_scope
+    {new_group?, params} = group_params(params)
 
     changeset =
       case socket.assigns.habit do
@@ -272,11 +301,15 @@ defmodule LiripipWeb.HabitLive.Index do
         habit -> Habits.change_habit(scope, habit, params)
       end
 
-    {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
+    {:noreply,
+     assign(socket, form: to_form(changeset, action: :validate), new_group?: new_group?)}
   end
 
   def handle_event("save", %{"habit" => params}, socket) do
     scope = socket.assigns.current_scope
+    {new_group?, params} = group_params(params)
+    # Pressing Enter right after choosing it can be faster than the name field
+    params = if new_group?, do: Map.put_new(params, "new_group_name", ""), else: params
 
     result =
       case socket.assigns.habit do
@@ -285,8 +318,11 @@ defmodule LiripipWeb.HabitLive.Index do
       end
 
     case result do
-      {:ok, _habit} -> {:noreply, push_patch(socket, to: ~p"/")}
-      {:error, changeset} -> {:noreply, assign(socket, form: to_form(changeset))}
+      {:ok, _habit} ->
+        {:noreply, push_patch(socket, to: ~p"/")}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, form: to_form(changeset), new_group?: new_group?)}
     end
   end
 
@@ -306,6 +342,10 @@ defmodule LiripipWeb.HabitLive.Index do
       do: {:noreply, socket},
       else: {:noreply, load_habits(socket)}
   end
+
+  # The menu of groups has an extra choice that isn't a group yet
+  defp group_params(%{"group_id" => "new"} = params), do: {true, Map.delete(params, "group_id")}
+  defp group_params(params), do: {false, Map.delete(params, "new_group_name")}
 
   # The tile is updated by the :habits_changed message that follows
   defp complete(socket, habit) do
@@ -383,11 +423,15 @@ defmodule LiripipWeb.HabitLive.Index do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
     sort = Habits.get_sort(scope)
+    groups = Habits.list_groups(scope)
+    habits = Habits.list_habits(scope, today, sort)
 
     socket =
       assign(socket,
         today: today,
-        habits: Habits.list_habits(scope, today, sort),
+        groups: groups,
+        habits: habits,
+        sections: Habits.divide_by_group(habits, groups),
         sort_form: to_form(%{"sort" => sort}, id: "sort"),
         any_archived?: Habits.any_archived?(scope)
       )
