@@ -9,6 +9,8 @@ defmodule LiripipWeb.HabitLive.Statistics do
 
   # How many more gaps each "Show older" adds
   @step 20
+  # How often to check whether a new day has started where the user is
+  @day_check_ms :timer.minutes(1)
 
   @impl true
   def render(assigns) do
@@ -118,7 +120,11 @@ defmodule LiripipWeb.HabitLive.Statistics do
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    if connected?(socket), do: Habits.subscribe(socket.assigns.current_scope)
+    if connected?(socket) do
+      Habits.subscribe(socket.assigns.current_scope)
+      :timer.send_interval(@day_check_ms, :check_day)
+    end
+
     {:ok, socket |> assign(id: id, limit: @step) |> load()}
   end
 
@@ -129,12 +135,21 @@ defmodule LiripipWeb.HabitLive.Statistics do
   @impl true
   def handle_info(:habits_changed, socket), do: {:noreply, load(socket)}
 
+  def handle_info(:check_day, socket) do
+    if Habits.today(socket.assigns.current_scope) == socket.assigns.today,
+      do: {:noreply, socket},
+      else: {:noreply, load(socket)}
+  end
+
   defp load(socket) do
     scope = socket.assigns.current_scope
 
-    if statistics = Habits.get_statistics(scope, socket.assigns.id, Habits.today(scope)) do
+    today = Habits.today(scope)
+
+    if statistics = Habits.get_statistics(scope, socket.assigns.id, today) do
       socket
       |> assign(statistics)
+      |> assign(today: today)
       |> assign(page_title: "Statistics of #{statistics.habit.name}")
       |> assign_longest()
     else

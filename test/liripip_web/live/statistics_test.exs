@@ -133,6 +133,28 @@ defmodule LiripipWeb.StatisticsTest do
     end
   end
 
+  test "both pages move on when the day changes", %{conn: conn, scope: scope} do
+    habit = habit_done(scope, "Oven", [60, 40, 20, 12])
+    {:ok, one, _html} = live(conn, ~p"/habits/#{habit}/statistics")
+    {:ok, all, _html} = live(conn, ~p"/statistics")
+    yesterday = Date.add(Habits.today(scope), -1)
+
+    # Pretend the pages were loaded yesterday, before the habit was overdue
+    set_assigns(one, today: yesterday, habit: %{habit | urgency: %{habit.urgency | days_left: 0}})
+    set_assigns(all, today: yesterday, neglected: [])
+
+    send(one.pid, :check_day)
+    send(all.pid, :check_day)
+    assert has_element?(one, "#overdue-note", "2 days overdue")
+    assert has_element?(all, "#neglected-#{habit.id}")
+  end
+
+  defp set_assigns(lv, assigns) do
+    :sys.replace_state(lv.pid, fn state ->
+      update_in(state.socket, &Phoenix.Component.assign(&1, assigns))
+    end)
+  end
+
   test "averages use the unit of the habit, or a smaller one" do
     for {days, unit, words} <- [
           {1.0, :day, "every day"},

@@ -7,6 +7,9 @@ defmodule LiripipWeb.HabitLive.Overview do
   alias Liripip.Habits
   alias LiripipWeb.HabitLive.Format
 
+  # How often to check whether a new day has started where the user is
+  @day_check_ms :timer.minutes(1)
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -70,12 +73,22 @@ defmodule LiripipWeb.HabitLive.Overview do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Habits.subscribe(socket.assigns.current_scope)
+    if connected?(socket) do
+      Habits.subscribe(socket.assigns.current_scope)
+      :timer.send_interval(@day_check_ms, :check_day)
+    end
+
     {:ok, socket |> assign(page_title: "Statistics") |> load()}
   end
 
   @impl true
   def handle_info(:habits_changed, socket), do: {:noreply, load(socket)}
+
+  def handle_info(:check_day, socket) do
+    if Habits.today(socket.assigns.current_scope) == socket.assigns.today,
+      do: {:noreply, socket},
+      else: {:noreply, load(socket)}
+  end
 
   defp load(socket) do
     scope = socket.assigns.current_scope
@@ -83,6 +96,7 @@ defmodule LiripipWeb.HabitLive.Overview do
     months = Habits.count_completions_by_month(scope, today)
 
     assign(socket,
+      today: today,
       any_habits?: Habits.any_habits?(scope),
       months: months,
       busiest: months |> Enum.map(&elem(&1, 1)) |> Enum.max() |> max(1),
