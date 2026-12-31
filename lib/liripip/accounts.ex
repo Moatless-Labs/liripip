@@ -131,8 +131,11 @@ defmodule Liripip.Accounts do
     with true <- signup_enabled?() || {:error, :signup_disabled},
          {:ok, _} <-
            %User{} |> change_user_registration(attrs) |> Ecto.Changeset.apply_action(:insert),
-         :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor) do
-      create_user(attrs, timezone)
+         :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
+         {:ok, user} <- create_user(attrs, timezone) do
+      # Trying to log in before having an account shouldn't keep the owner out
+      RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
+      {:ok, user}
     end
   end
 

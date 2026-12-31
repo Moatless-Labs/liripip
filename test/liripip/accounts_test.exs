@@ -136,6 +136,13 @@ defmodule Liripip.AccountsTest do
       assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
     end
 
+    test "forgets failed logins from before the account existed" do
+      attrs = valid_user_attributes()
+      for _ <- 1..11, do: Accounts.log_in(attrs.email, "wrong", make_ref())
+      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+      assert {:ok, _} = Accounts.log_in(attrs.email, attrs.password, make_ref())
+    end
+
     test "doesn't say that an email is taken without counting it" do
       attrs = %{email: user_fixture().email, password: "short"}
       assert {:error, changeset} = Accounts.register_user(attrs, nil, make_ref())
