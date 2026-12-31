@@ -37,6 +37,25 @@ set `PHX_HOST` to your domain and put a reverse proxy with HTTPS in front that
 sets the `X-Forwarded-Proto` header and passes WebSockets through. Plain HTTP
 only works on `localhost`.
 
+#### Behind a reverse proxy
+
+Set `LIRIPIP_TRUSTED_PROXIES=1` when there is a reverse proxy in front.
+Liripip limits how often each visitor can try to log in, and without this
+setting it takes the proxy for a single visitor, so one person's mistakes can
+lock everyone out.
+
+The proxy must add the visitor's address to the end of the `X-Forwarded-For`
+header, or replace the header with it. Caddy and Traefik do so by default. In
+nginx, add this next to `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+If requests pass through more than one proxy, such as a CDN and then nginx,
+set it to how many there are. Leave it at `0` when there is none: visitors
+could otherwise make up an address and avoid the limits.
+
 To upgrade, run `git pull` and the last command again. The database is in the
 `db` volume; back it up with:
 
@@ -64,6 +83,7 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | `PHX_HOST` | `localhost` | The domain people visit |
 | `LIRIPIP_PORT` | `4000` | The port on this machine |
 | `LIRIPIP_SIGNUP_ENABLED` | `true` | Whether anyone can create an account |
+| `LIRIPIP_TRUSTED_PROXIES` | `0` | How many [reverse proxies](#behind-a-reverse-proxy) are in front |
 | `SMTP_HOST` | none | Turns on password resets by email |
 | `SMTP_PORT` | `587` | |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | |

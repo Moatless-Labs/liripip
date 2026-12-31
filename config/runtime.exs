@@ -112,6 +112,16 @@ if config_env() == :prod do
       raise "LIRIPIP_SIGNUP_ENABLED must be true or false, got: #{inspect(other)}"
   end
 
+  trusted_proxies = System.get_env("LIRIPIP_TRUSTED_PROXIES", "0")
+
+  case Integer.parse(trusted_proxies) do
+    {count, ""} when count >= 0 ->
+      config :liripip, :trusted_proxies, count
+
+    _ ->
+      raise "LIRIPIP_TRUSTED_PROXIES must be a number, got: #{inspect(trusted_proxies)}"
+  end
+
   # Email is optional. Without SMTP_HOST, password reset by email is
   # unavailable and an administrator resets passwords instead.
   smtp_host = System.get_env("SMTP_HOST")
