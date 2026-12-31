@@ -25,7 +25,7 @@ the longer it's been, the longer the tail.
 You need Docker with Compose.
 
 ```sh
-git clone https://github.com/QMalcolm/liripip.git
+git clone https://github.com/Moatless-Labs/liripip.git
 cd liripip
 cp .env.example .env   # then fill in the two required values
 docker compose up -d --build
