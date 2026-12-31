@@ -3,6 +3,7 @@ defmodule LiripipWeb.UserLive.Registration do
 
   alias Liripip.Accounts
   alias Liripip.Accounts.User
+  alias LiripipWeb.{Visitor, Wait}
 
   @impl true
   def render(assigns) do
@@ -81,13 +82,15 @@ defmodule LiripipWeb.UserLive.Registration do
 
     {:ok,
      socket
-     |> assign(trigger_submit: false, timezone: timezone)
+     |> assign(trigger_submit: false, timezone: timezone, visitor: Visitor.id(socket))
      |> assign_form(changeset)}
   end
 
   @impl true
   def handle_event("save", %{"user" => user_params}, socket) do
-    case Accounts.register_user(user_params, socket.assigns.timezone) do
+    %{timezone: timezone, visitor: visitor} = socket.assigns
+
+    case Accounts.register_user(user_params, timezone, visitor) do
       {:ok, _user} ->
         # A LiveView cannot write the session cookie, so the browser submits
         # the same credentials to the session controller to finish logging in.
@@ -96,6 +99,12 @@ defmodule LiripipWeb.UserLive.Registration do
 
       {:error, :signup_disabled} ->
         {:noreply, reject_signup(socket)}
+
+      {:error, {:rate_limited, seconds}} ->
+        message =
+          "Too many signups from your network. Try again in #{Wait.in_words(seconds)}."
+
+        {:noreply, put_flash(socket, :error, message)}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign_form(socket, changeset)}

@@ -80,6 +80,7 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | --- | --- |
 | Failed logins to one account | 10 in 5 minutes |
 | Logins by one visitor | 50 in 5 minutes |
+| Signups by one visitor | 10 in an hour |
 
 The time runs from the first attempt. After too many, people are told how long
 is left.

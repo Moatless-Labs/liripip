@@ -13,6 +13,7 @@ defmodule Liripip.Accounts do
   # Keep "Limits on repeated attempts" in README.md up to date.
   @failed_logins_per_account {10, :timer.minutes(5)}
   @logins_per_visitor {50, :timer.minutes(5)}
+  @signups_per_visitor {10, :timer.hours(1)}
 
   ## Database getters
 
@@ -108,17 +109,32 @@ defmodule Liripip.Accounts do
   A `timezone` that is missing or unknown becomes UTC: it is detected by the
   browser, so the person signing up could not fix an error about it.
 
+  `visitor` is any term that identifies where the signup comes from, for
+  limiting how many there can be.
+
   ## Examples
 
-      iex> register_user(%{field: value})
+      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor)
       {:ok, %User{}}
 
-      iex> register_user(%{field: bad_value})
+      iex> register_user(%{field: bad_value}, nil, visitor)
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs, timezone \\ nil) do
-    if signup_enabled?(), do: create_user(attrs, timezone), else: {:error, :signup_disabled}
+  def register_user(attrs, timezone, visitor) do
+    cond do
+      not signup_enabled?() ->
+        {:error, :signup_disabled}
+
+      # Correcting mistakes in the form doesn't use up attempts. Trying an
+      # email that is taken does, since the answer reveals who has an account.
+      not change_user_registration(%User{}, attrs).valid? ->
+        create_user(attrs, timezone)
+
+      true ->
+        with :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
+             do: create_user(attrs, timezone)
+    end
   end
 
   @doc """
