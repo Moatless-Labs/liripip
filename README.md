@@ -1,18 +1,92 @@
 # Liripip
 
-To start your Phoenix server:
+Keep up with the things you want to do every so often, like calling a friend
+or watering the plants.
 
-* Run `mix setup` to install and setup dependencies
-* Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
+Each habit is a tile. It is green when you've just done it, turns red as it
+comes due, and darkens towards black after that. The most urgent tiles come
+first.
 
-Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
+The interval always counts from the **last time you did it**. If you want to
+call a friend every three months and call them a month early, the next call is
+due three months from that call.
 
-Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
+A *liripipe* is the long tail of a medieval hood. Every habit trails one too:
+the longer it's been, the longer the tail.
 
-## Learn more
+## Using it
 
-* Official website: https://www.phoenixframework.org/
-* Guides: https://hexdocs.pm/phoenix/overview.html
-* Docs: https://hexdocs.pm/phoenix
-* Forum: https://elixirforum.com/c/phoenix-forum
-* Source: https://github.com/phoenixframework/phoenix
+- **Hover** over a tile to see its details, or **click** to keep them open.
+- **Double-click** a tile to mark it as done today. You get ten seconds to undo.
+- Open the details to record an earlier day, edit the habit, or delete it.
+
+## Host it yourself
+
+You need Docker with Compose.
+
+```sh
+git clone https://github.com/QMalcolm/liripip.git
+cd liripip
+cp .env.example .env   # then fill in the two required values
+docker compose up -d --build
+```
+
+Liripip is now at <http://localhost:4000>. To reach it from other devices,
+set `PHX_HOST` to your domain and put a reverse proxy with HTTPS in front that
+sets the `X-Forwarded-Proto` header and passes WebSockets through. Plain HTTP
+only works on `localhost`.
+
+To upgrade, run `git pull` and the last command again. The database is in the
+`db` volume; back it up with:
+
+```sh
+docker compose exec db pg_dump -U liripip liripip > backup.sql
+```
+
+### Accounts
+
+Set `LIRIPIP_SIGNUP_ENABLED=false` to close public signup. You can still
+create accounts, and reset forgotten passwords, from the command line. Both
+print a new password:
+
+```sh
+docker compose exec app bin/liripip eval 'Liripip.Release.create_user("me@example.com", "Europe/Copenhagen")'
+docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@example.com")'
+```
+
+### Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `SECRET_KEY_BASE` | required | Signs cookies. Changing it logs everyone out. |
+| `POSTGRES_PASSWORD` | required | Only used when the database is first created. Letters and digits only. |
+| `PHX_HOST` | `localhost` | The domain people visit |
+| `LIRIPIP_PORT` | `4000` | The port on this machine |
+| `LIRIPIP_SIGNUP_ENABLED` | `true` | Whether anyone can create an account |
+| `SMTP_HOST` | none | Turns on password resets by email |
+| `SMTP_PORT` | `587` | |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | none | |
+| `SMTP_SSL` | `false` | `true` for servers that use TLS from the start, usually on port 465 |
+| `SMTP_STARTTLS` | `true` | `false` sends mail unencrypted; only for a server on your own network |
+| `MAIL_FROM` | `liripip@localhost` | The sender's address |
+
+## Development
+
+You need Elixir 1.18, Erlang/OTP 28, and PostgreSQL with a `postgres` user
+whose password is `postgres`.
+
+```sh
+mix setup        # dependencies, database and assets
+mix phx.server   # http://localhost:4000
+mix precommit    # what to run before committing
+```
+
+The rules live in `lib/liripip/habits.ex` and the modules beside it. The pages
+in `lib/liripip_web` call into them and hold no rules of their own, so that an
+API can share them later.
+
+## License
+
+[AGPL-3.0](LICENSE). If you run a modified version for others over a network,
+you have to offer them its source code. The bundled fonts are under the
+[SIL Open Font License](priv/static/fonts).
