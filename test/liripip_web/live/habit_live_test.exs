@@ -99,4 +99,37 @@ defmodule LiripipWeb.HabitLiveTest do
       assert lv |> form("#habit-form", habit: %{name: ""}) |> render_submit() =~ "be blank"
     end
   end
+
+  describe "details" do
+    setup %{scope: scope} do
+      %{habit: habit_fixture(scope, name: "Call mom", days_ago: 3)}
+    end
+
+    test "say how often, when last, and when due", %{conn: conn, habit: habit} do
+      {:ok, lv, _html} = live(conn, ~p"/")
+      details = "#details-#{habit.id}"
+      assert has_element?(lv, details, "Every 10 days")
+      assert has_element?(lv, details, "(3 days ago)")
+      assert has_element?(lv, details, "(7 days left)")
+    end
+
+    test "are pinned one at a time", %{conn: conn, scope: scope, habit: habit} do
+      other = habit_fixture(scope)
+      {:ok, lv, _html} = live(conn, ~p"/")
+
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      assert has_element?(lv, "#habit-#{habit.id}.is-pinned")
+
+      lv |> element("#tile-#{other.id}") |> render_click()
+      assert has_element?(lv, "#habit-#{other.id}.is-pinned")
+      refute has_element?(lv, "#habit-#{habit.id}.is-pinned")
+
+      # A late unpin of the first tile leaves the second alone
+      render_click(lv, "unpin", %{"id" => habit.id})
+      assert has_element?(lv, "#habit-#{other.id}.is-pinned")
+
+      lv |> element("#details-#{other.id}") |> render_keydown(%{"key" => "Escape"})
+      refute has_element?(lv, ".is-pinned")
+    end
+  end
 end

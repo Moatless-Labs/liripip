@@ -7,6 +7,88 @@ defmodule LiripipWeb.HabitLive.Components do
   alias LiripipWeb.HabitLive.{Format, TileColor}
 
   @doc """
+  A tile together with its details, which float next to it.
+
+  Hovering previews the details without letting them catch the pointer, so
+  they never get in the way of reaching another tile. Clicking pins them open.
+  """
+  attr :habit, Liripip.Habits.Habit, required: true
+  attr :pinned, :boolean, required: true
+
+  def tile_slot(assigns) do
+    ~H"""
+    <li
+      id={"habit-#{@habit.id}"}
+      class={["tile-slot", @pinned && "is-pinned"]}
+      phx-hook=".TileSlot"
+      phx-click-away={@pinned && JS.push("unpin", value: %{id: @habit.id})}
+    >
+      <.tile
+        habit={@habit}
+        id={"tile-#{@habit.id}"}
+        phx-click={JS.push("pin", value: %{id: @habit.id})}
+        aria-expanded={to_string(@pinned)}
+        aria-controls={"details-#{@habit.id}"}
+      />
+      <div
+        id={"details-#{@habit.id}"}
+        class="tile-details"
+        role="group"
+        aria-label={"Details of #{@habit.name}"}
+        phx-window-keydown={
+          @pinned &&
+            JS.push("unpin", value: %{id: @habit.id}) |> JS.focus(to: "#tile-#{@habit.id}")
+        }
+        phx-key="Escape"
+      >
+        <.details habit={@habit} />
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".TileSlot">
+        export default {
+          mounted() {
+            this.details = this.el.querySelector(".tile-details")
+            this.place = () => this.placeDetails()
+            this.el.addEventListener("mouseenter", this.place)
+            this.el.addEventListener("focusin", this.place)
+            this.place()
+          },
+          // The server doesn't know these attributes and removes them on updates
+          updated() {
+            this.place()
+          },
+          // Open towards the side of the window that has room
+          placeDetails() {
+            const tile = this.el.getBoundingClientRect()
+            const {offsetWidth: width, offsetHeight: height} = this.details
+            const noRoomBelow = tile.bottom + height + 8 > window.innerHeight
+            this.el.toggleAttribute("data-open-left", tile.left + width > window.innerWidth)
+            this.el.toggleAttribute("data-open-up", noRoomBelow && tile.top > height + 8)
+          },
+        }
+      </script>
+    </li>
+    """
+  end
+
+  attr :habit, Liripip.Habits.Habit, required: true
+
+  defp details(assigns) do
+    ~H"""
+    <p class="text-xl font-bold leading-tight wrap-anywhere">{@habit.name}</p>
+    <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4">
+      <dt>Repeat</dt>
+      <dd>{Format.interval(@habit)}</dd>
+      <dt>Last done</dt>
+      <dd>
+        {Format.date(@habit.last_completed_on)} ({Format.days_ago(@habit.urgency.days_since)})
+      </dd>
+      <dt>Due</dt>
+      <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
+    </dl>
+    """
+  end
+
+  @doc """
   A habit as a colored tile. The tail along the bottom grows with the time
   since the habit was last done, so urgency never depends on color alone.
   """

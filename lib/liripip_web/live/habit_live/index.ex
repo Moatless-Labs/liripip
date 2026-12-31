@@ -27,9 +27,12 @@ defmodule LiripipWeb.HabitLive.Index do
       </div>
 
       <ul :if={@habits != []} id="habits" class="tiles">
-        <li :for={habit <- @habits} :key={habit.id} id={"habit-#{habit.id}"} class="tile-slot">
-          <.tile habit={habit} />
-        </li>
+        <.tile_slot
+          :for={habit <- @habits}
+          :key={habit.id}
+          habit={habit}
+          pinned={habit.id == @pinned_id}
+        />
       </ul>
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
@@ -56,7 +59,7 @@ defmodule LiripipWeb.HabitLive.Index do
       :timer.send_interval(@day_check_ms, :check_day)
     end
 
-    {:ok, socket |> assign(:page_title, "Your habits") |> load_habits()}
+    {:ok, socket |> assign(page_title: "Your habits", pinned_id: nil) |> load_habits()}
   end
 
   @impl true
@@ -74,6 +77,18 @@ defmodule LiripipWeb.HabitLive.Index do
   end
 
   @impl true
+  def handle_event("pin", %{"id" => id}, socket) do
+    {:noreply, assign(socket, pinned_id: id)}
+  end
+
+  # Names the habit because clicking from one tile to another sends both an
+  # unpin and a pin, in no guaranteed order.
+  def handle_event("unpin", %{"id" => id}, socket) do
+    if socket.assigns.pinned_id == id,
+      do: {:noreply, assign(socket, pinned_id: nil)},
+      else: {:noreply, socket}
+  end
+
   def handle_event("validate", %{"habit" => params}, socket) do
     changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}

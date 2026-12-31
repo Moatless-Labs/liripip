@@ -248,6 +248,57 @@ body {
   transition: width 500ms;
 }
 
+.tile-details {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 20;
+  width: 20rem;
+  max-width: calc(100vw - 2rem);
+  padding: 1rem;
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+  box-shadow: 0 0.5rem 2rem rgb(20 32 60 / 0.35);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tile-details dt {
+  opacity: 0.75;
+}
+
+.tile-slot[data-open-left] .tile-details {
+  right: 0;
+  left: auto;
+}
+
+.tile-slot[data-open-up] .tile-details {
+  top: auto;
+  bottom: calc(100% + 0.25rem);
+}
+
+/* The short delay keeps previews from flashing while the pointer passes by */
+@media (hover: hover) {
+  .tiles:not(:has(.is-pinned)) .tile:hover + .tile-details {
+    visibility: visible;
+    transition: visibility 0s 250ms;
+  }
+}
+
+.tiles:not(:has(.is-pinned)) .tile:focus-visible + .tile-details {
+  visibility: visible;
+}
+
+.is-pinned .tile-details {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.is-pinned .tile {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .dialog-backdrop {
   position: fixed;
   inset: 0;
