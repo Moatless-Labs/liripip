@@ -7,6 +7,8 @@ defmodule Liripip.Accounts.User do
     field :password, :string, virtual: true, redact: true
     field :hashed_password, :string, redact: true
     field :timezone, :string, default: "Etc/UTC"
+    # When it was shown that the email belongs to the user, if it was
+    field :confirmed_at, :utc_datetime
     field :authenticated_at, :utc_datetime, virtual: true
 
     timestamps(type: :utc_datetime)
@@ -88,6 +90,12 @@ defmodule Liripip.Accounts.User do
       changeset
     end
   end
+
+  @doc """
+  Marks the email as belonging to the user.
+  """
+  def confirm_changeset(user_or_changeset),
+    do: change(user_or_changeset, confirmed_at: DateTime.utc_now(:second))
 
   @doc """
   A user changeset for changing the password.

@@ -127,25 +127,39 @@ defmodule Liripip.AccountsTest do
       visitor = make_ref()
 
       for _ <- 1..10,
-          do: {:ok, _} = Accounts.register_user(valid_user_attributes(), nil, visitor)
+          do: {:ok, _} = Accounts.register_user(valid_user_attributes(), nil, visitor, & &1)
 
       attrs = valid_user_attributes()
-      assert {:error, {:rate_limited, seconds}} = Accounts.register_user(attrs, nil, visitor)
+
+      assert {:error, {:rate_limited, seconds}} =
+               Accounts.register_user(attrs, nil, visitor, & &1)
+
       assert seconds in 3595..3600
       refute Accounts.get_user_by_email(attrs.email)
-      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref(), & &1)
+    end
+
+    test "sends a confirmation link" do
+      {:ok, user} =
+        Accounts.register_user(valid_user_attributes(), nil, make_ref(), &"[TOKEN]#{&1}[TOKEN]")
+
+      refute user.confirmed_at
+      assert_receive {:email, %{text_body: body} = email}, 1_000
+      assert email.to == [{"", user.email}]
+      [_, token, _] = String.split(body, "[TOKEN]")
+      assert {:ok, %{confirmed_at: %DateTime{}}} = Accounts.confirm_user(token)
     end
 
     test "forgets failed logins from before the account existed" do
       attrs = valid_user_attributes()
       for _ <- 1..11, do: Accounts.log_in(attrs.email, "wrong", make_ref())
-      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref())
+      assert {:ok, _} = Accounts.register_user(attrs, nil, make_ref(), & &1)
       assert {:ok, _} = Accounts.log_in(attrs.email, attrs.password, make_ref())
     end
 
     test "doesn't say that an email is taken without counting it" do
       attrs = %{email: user_fixture().email, password: "short"}
-      assert {:error, changeset} = Accounts.register_user(attrs, nil, make_ref())
+      assert {:error, changeset} = Accounts.register_user(attrs, nil, make_ref(), & &1)
       assert Map.keys(errors_on(changeset)) == [:password]
     end
 
@@ -155,13 +169,13 @@ defmodule Liripip.AccountsTest do
 
       for _ <- 1..11 do
         assert {:error, %Ecto.Changeset{}} =
-                 Accounts.register_user(%{email: "x", password: "short"}, nil, visitor)
+                 Accounts.register_user(%{email: "x", password: "short"}, nil, visitor, & &1)
       end
 
       for _ <- 1..10,
-          do: {:error, %Ecto.Changeset{}} = Accounts.register_user(taken, nil, visitor)
+          do: {:error, %Ecto.Changeset{}} = Accounts.register_user(taken, nil, visitor, & &1)
 
-      assert {:error, {:rate_limited, _}} = Accounts.register_user(taken, nil, visitor)
+      assert {:error, {:rate_limited, _}} = Accounts.register_user(taken, nil, visitor, & &1)
     end
   end
 
@@ -223,6 +237,56 @@ defmodule Liripip.AccountsTest do
     end
   end
 
+  describe "request_confirmation/2 and confirm_user/1" do
+    setup do
+      user = unconfirmed_user_fixture()
+      %{user: user, token: confirmation_token(user)}
+    end
+
+    defp confirmation_token(user) do
+      :ok = Accounts.request_confirmation(user, &"[TOKEN]#{&1}[TOKEN]")
+      assert_received {:email, %{text_body: body}}
+      [_, token, _] = String.split(body, "[TOKEN]")
+      token
+    end
+
+    test "every link that was sent works, but only one time", %{user: user, token: token} do
+      second = confirmation_token(user)
+      assert {:ok, %{confirmed_at: %DateTime{}}} = Accounts.confirm_user(token)
+      assert Accounts.confirm_user(token) == {:error, :invalid_token}
+      assert Accounts.confirm_user(second) == {:error, :invalid_token}
+    end
+
+    test "altered and expired links confirm nothing", %{user: user, token: token} do
+      assert Accounts.confirm_user("oops") == {:error, :invalid_token}
+      assert Accounts.confirm_user(String.reverse(token)) == {:error, :invalid_token}
+
+      old = DateTime.add(DateTime.utc_now(:second), -8, :day)
+      Repo.update_all(UserToken, set: [inserted_at: old])
+      assert Accounts.confirm_user(token) == {:error, :invalid_token}
+      refute Repo.reload(user).confirmed_at
+    end
+
+    test "a link doesn't confirm an address that was entered later", context do
+      %{user: user, token: token} = context
+      user |> Ecto.Changeset.change(email: unique_user_email()) |> Repo.update!()
+      assert Accounts.confirm_user(token) == {:error, :invalid_token}
+    end
+
+    test "other links can't be used to confirm", %{user: user} do
+      reset = extract_user_token(&Accounts.deliver_user_reset_password_instructions(user, &1))
+      assert Accounts.confirm_user(reset) == {:error, :invalid_token}
+    end
+
+    test "sends 3 links in an hour, and none when confirmed", %{user: user} do
+      for _ <- 1..2, do: confirmation_token(user)
+      assert {:error, {:rate_limited, _}} = Accounts.request_confirmation(user, & &1)
+      assert Repo.aggregate(UserToken, :count) == 3
+      assert Accounts.request_confirmation(user_fixture(), & &1) == {:error, :not_needed}
+      refute_received {:email, _}
+    end
+  end
+
   describe "sudo_mode?/2" do
     test "validates the authenticated_at time" do
       now = DateTime.utc_now()
@@ -270,7 +334,7 @@ defmodule Liripip.AccountsTest do
 
   describe "update_user_email/2" do
     setup do
-      user = user_fixture()
+      user = unconfirmed_user_fixture()
       email = unique_user_email()
 
       token =
@@ -286,6 +350,7 @@ defmodule Liripip.AccountsTest do
       changed_user = Repo.get!(User, user.id)
       assert changed_user.email != user.email
       assert changed_user.email == email
+      assert changed_user.confirmed_at
       refute Repo.get_by(UserToken, user_id: user.id)
     end
 
@@ -421,6 +486,29 @@ defmodule Liripip.AccountsTest do
         })
 
       refute Repo.get_by(UserToken, user_id: user.id)
+    end
+  end
+
+  describe "reset_user_password/2" do
+    setup do
+      user = unconfirmed_user_fixture()
+
+      token =
+        extract_user_token(&Accounts.deliver_user_reset_password_instructions(user, &1))
+
+      %{user: user, token: token}
+    end
+
+    test "changes the password and confirms the email, once", %{user: user, token: token} do
+      attrs = %{password: "a brand new one"}
+      assert {:ok, {%{confirmed_at: %DateTime{}}, _}} = Accounts.reset_user_password(token, attrs)
+      assert Accounts.get_user_by_email_and_password(user.email, "a brand new one")
+      assert Accounts.reset_user_password(token, attrs) == {:error, :invalid_token}
+    end
+
+    test "confirms nothing when the password is refused", %{user: user, token: token} do
+      assert {:error, %Ecto.Changeset{}} = Accounts.reset_user_password(token, %{password: "x"})
+      refute Repo.reload(user).confirmed_at
     end
   end
 

@@ -55,6 +55,7 @@ defmodule LiripipWeb.Router do
     end
 
     post "/users/update-password", UserSessionController, :update_password
+    post "/users/confirm-email", UserConfirmationController, :create
   end
 
   scope "/", LiripipWeb do
@@ -66,6 +67,8 @@ defmodule LiripipWeb.Router do
       live "/users/log-in", UserLive.Login, :new
       live "/users/reset-password", UserLive.ForgotPassword, :new
       live "/users/reset-password/:token", UserLive.ResetPassword, :edit
+      # Here because the email may be opened where nobody is logged in
+      live "/users/confirm-email/:token", UserLive.ConfirmEmail, :edit
     end
 
     post "/users/log-in", UserSessionController, :create

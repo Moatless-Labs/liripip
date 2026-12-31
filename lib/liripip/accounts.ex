@@ -19,6 +19,7 @@ defmodule Liripip.Accounts do
   @password_resets_per_visitor {20, :timer.hours(1)}
   @email_changes_per_account {10, :timer.hours(1)}
   @email_changes_per_email {3, :timer.hours(1)}
+  @confirmations_per_email {3, :timer.hours(1)}
 
   ## Database getters
 
@@ -119,38 +120,111 @@ defmodule Liripip.Accounts do
   `visitor` is any term that identifies where the signup comes from, for
   limiting how many there can be.
 
+  If mail is on, the user is sent a link to confirm their email.
+
   ## Examples
 
-      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor)
+      iex> register_user(%{field: value}, "Europe/Copenhagen", visitor, confirm_url_fun)
       {:ok, %User{}}
 
-      iex> register_user(%{field: bad_value}, nil, visitor)
+      iex> register_user(%{field: bad_value}, nil, visitor, confirm_url_fun)
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs, timezone, visitor) do
+  def register_user(attrs, timezone, visitor, confirm_url_fun) do
     # Correcting mistakes in the form doesn't use up attempts, so it must not
     # tell whether the email is taken either.
     with true <- signup_enabled?() || {:error, :signup_disabled},
          {:ok, _} <-
            %User{} |> change_user_registration(attrs) |> Ecto.Changeset.apply_action(:insert),
          :ok <- RateLimit.attempt({:sign_up_visitor, visitor}, @signups_per_visitor),
-         {:ok, user} <- create_user(attrs, timezone) do
+         {:ok, user} <- attrs |> new_user_changeset(timezone) |> Repo.insert() do
       # Trying to log in before having an account shouldn't keep the owner out
       RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
+      send_first_confirmation(user, confirm_url_fun)
       {:ok, user}
     end
   end
 
-  @doc """
-  Creates a user whether or not public signup is on. For administrators.
-  """
-  def create_user(attrs, timezone \\ nil) do
-    timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
+  # In the background, so that a slow or broken mail server doesn't get in the
+  # way of signing up. The banner offers to send another one.
+  defp send_first_confirmation(user, confirm_url_fun) do
+    if confirmation_needed?(user) do
+      key = {:confirmation_email, email_key(user.email)}
+      deliver = prepare_confirmation(user, confirm_url_fun)
 
-    %User{timezone: timezone}
-    |> User.registration_changeset(attrs)
-    |> Repo.insert()
+      Task.Supervisor.start_child(Liripip.TaskSupervisor, fn ->
+        send_limited(key, @confirmations_per_email, deliver)
+      end)
+    end
+  end
+
+  @doc """
+  Whether the user should be asked to confirm their email.
+  """
+  def confirmation_needed?(%User{confirmed_at: confirmed_at}),
+    do: is_nil(confirmed_at) and mail_enabled?()
+
+  @doc ~S"""
+  Emails another link for confirming the user's email.
+
+  ## Examples
+
+      iex> request_confirmation(user, &url(~p"/users/confirm-email/#{&1}"))
+      :ok
+
+      iex> request_confirmation(confirmed_user, &url(~p"/users/confirm-email/#{&1}"))
+      {:error, :not_needed}
+
+  """
+  def request_confirmation(%User{} = user, confirm_url_fun) do
+    if confirmation_needed?(user) do
+      key = {:confirmation_email, email_key(user.email)}
+
+      # Prepared inside, so that refused requests don't store tokens
+      send_limited(key, @confirmations_per_email, fn ->
+        prepare_confirmation(user, confirm_url_fun).()
+      end)
+    else
+      {:error, :not_needed}
+    end
+  end
+
+  # Stores the token and returns a function that sends it, which doesn't need
+  # the database and can run in the background
+  defp prepare_confirmation(user, confirm_url_fun) do
+    {encoded_token, user_token} = UserToken.build_email_token(user, "confirm")
+    Repo.insert!(user_token)
+    url = confirm_url_fun.(encoded_token)
+    fn -> UserNotifier.deliver_confirmation_instructions(user, url) end
+  end
+
+  @doc """
+  Confirms the email that the token was sent to, and uses up the token.
+  """
+  def confirm_user(token) do
+    Repo.transact(fn ->
+      with {:ok, query} <- UserToken.verify_confirm_token_query(token),
+           %User{} = user <- Repo.one(query),
+           {:ok, user} <- user |> User.confirm_changeset() |> Repo.update() do
+        Repo.delete_all(from UserToken, where: [user_id: ^user.id, context: "confirm"])
+        {:ok, user}
+      else
+        _ -> {:error, :invalid_token}
+      end
+    end)
+  end
+
+  @doc """
+  Creates a user whether or not public signup is on. For administrators, who
+  are trusted to know whose email it is.
+  """
+  def create_user(attrs, timezone \\ nil),
+    do: attrs |> new_user_changeset(timezone) |> User.confirm_changeset() |> Repo.insert()
+
+  defp new_user_changeset(attrs, timezone) do
+    timezone = if User.valid_timezone?(timezone), do: timezone, else: "Etc/UTC"
+    User.registration_changeset(%User{timezone: timezone}, attrs)
   end
 
   @doc """
@@ -194,7 +268,8 @@ defmodule Liripip.Accounts do
   @doc """
   Updates the user email using the given token.
 
-  If the token matches, the user email is updated and the token is deleted.
+  If the token matches, the user email is updated and the token is deleted. The
+  token was sent to the new email, so that is confirmed as well.
   """
   def update_user_email(user, token) do
     context = "change:#{user.email}"
@@ -202,7 +277,11 @@ defmodule Liripip.Accounts do
     Repo.transact(fn ->
       with {:ok, query} <- UserToken.verify_change_email_token_query(token, context),
            %UserToken{sent_to: email} <- Repo.one(query),
-           {:ok, user} <- Repo.update(User.email_changeset(user, %{email: email})),
+           {:ok, user} <-
+             user
+             |> User.email_changeset(%{email: email})
+             |> User.confirm_changeset()
+             |> Repo.update(),
            {_count, _result} <-
              Repo.delete_all(from(UserToken, where: [user_id: ^user.id, context: ^context])) do
         {:ok, user}
@@ -271,20 +350,30 @@ defmodule Liripip.Accounts do
     with {:ok, changed} <-
            user |> change_user_email(attrs) |> Ecto.Changeset.apply_action(:update),
          by_email = {:email_change_email, email_key(changed.email)},
-         :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
-      case deliver_user_update_email_instructions(changed, user.email, update_email_url_fun) do
-        {:ok, _email} ->
-          {:ok, :confirmation_sent}
-
-        {:error, reason} ->
-          Logger.error("Could not send an email change message: #{inspect(reason)}")
-          # Nothing arrived, so there is no inbox to protect
-          RateLimit.reset(by_email, @email_changes_per_email)
-          {:error, :not_sent}
-      end
+         :ok <-
+           send_limited(by_email, @email_changes_per_email, fn ->
+             deliver_user_update_email_instructions(changed, user.email, update_email_url_fun)
+           end) do
+      {:ok, :confirmation_sent}
     else
       {:error, {:rate_limited, seconds}} -> {:error, {:email_rate_limited, seconds}}
-      {:error, changeset} -> {:error, changeset}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Sends an email unless its address already got too many
+  defp send_limited(key, limit, deliver) do
+    with :ok <- RateLimit.attempt(key, limit) do
+      case deliver.() do
+        {:ok, _email} ->
+          :ok
+
+        {:error, reason} ->
+          Logger.error("Could not send an email: #{inspect(reason)}")
+          # Nothing arrived, so there is no inbox to protect
+          RateLimit.reset(key, limit)
+          {:error, :not_sent}
+      end
     end
   end
 
@@ -292,6 +381,7 @@ defmodule Liripip.Accounts do
   defp update_user_email_without_confirmation(user, attrs) do
     user
     |> User.email_changeset(attrs)
+    |> Ecto.Changeset.put_change(:confirmed_at, nil)
     |> Repo.update()
   end
 
@@ -324,12 +414,29 @@ defmodule Liripip.Accounts do
       {:error, %Ecto.Changeset{}}
 
   """
-  def update_user_password(user, attrs) do
-    with {:ok, _} = result <-
-           user |> User.password_changeset(attrs) |> update_user_and_delete_all_tokens() do
+  def update_user_password(user, attrs),
+    do: user |> User.password_changeset(attrs) |> save_password()
+
+  defp save_password(changeset) do
+    with {:ok, {user, _expired_tokens}} = result <- update_user_and_delete_all_tokens(changeset) do
       # Failed attempts at the old password shouldn't keep the owner out
       RateLimit.reset({:log_in_account, email_key(user.email)}, @failed_logins_per_account)
       result
+    end
+  end
+
+  @doc """
+  Sets a new password with an emailed token, which also confirms the email.
+
+  Returns the same as `update_user_password/2`, or `{:error, :invalid_token}`.
+  """
+  def reset_user_password(token, attrs) do
+    case get_user_by_reset_password_token(token) do
+      nil ->
+        {:error, :invalid_token}
+
+      user ->
+        user |> User.password_changeset(attrs) |> User.confirm_changeset() |> save_password()
     end
   end
 
@@ -386,7 +493,7 @@ defmodule Liripip.Accounts do
   @doc """
   Gets the user a password reset token was sent to, or `nil` if it is not valid.
 
-  Pass that user to `update_user_password/2`, which also expires the token.
+  The token is used up by `reset_user_password/2`.
   """
   def get_user_by_reset_password_token(token) do
     case UserToken.verify_reset_password_token_query(token) do

@@ -84,7 +84,8 @@ defmodule LiripipWeb.UserLive.RegistrationTest do
       visitor = LiripipWeb.Visitor.id(conn)
 
       for _ <- 1..10,
-          do: {:ok, _} = Liripip.Accounts.register_user(valid_user_attributes(), nil, visitor)
+          do:
+            {:ok, _} = Liripip.Accounts.register_user(valid_user_attributes(), nil, visitor, & &1)
 
       attrs = valid_user_attributes()
       assert sign_up(conn, attrs) =~ "Try again in 1 hour."

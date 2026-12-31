@@ -90,7 +90,9 @@ defmodule LiripipWeb.UserLive.Registration do
   def handle_event("save", %{"user" => user_params}, socket) do
     %{timezone: timezone, visitor: visitor} = socket.assigns
 
-    case Accounts.register_user(user_params, timezone, visitor) do
+    confirm_url_fun = &url(~p"/users/confirm-email/#{&1}")
+
+    case Accounts.register_user(user_params, timezone, visitor, confirm_url_fun) do
       {:ok, _user} ->
         # A LiveView cannot write the session cookie, so the browser submits
         # the same credentials to the session controller to finish logging in.
