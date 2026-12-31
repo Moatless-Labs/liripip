@@ -48,6 +48,49 @@ defmodule LiripipWeb.HabitLiveTest do
       assert names(lv) == ["From another tab"]
     end
 
+    test "can be sorted, which is remembered and reaches other tabs", context do
+      %{conn: conn, scope: scope} = context
+      habit_fixture(scope, name: "banana", days_ago: 8)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      # There is nothing to sort yet
+      refute has_element?(lv, "#sort-form")
+      habit_fixture(scope, name: "Apple", days_ago: 4)
+      {:ok, other_tab, _html} = live(conn, ~p"/")
+      assert names(lv) == ~w(banana Apple)
+
+      lv |> form("#sort-form", sort: "name") |> render_change()
+      {:ok, next_visit, _html} = live(conn, ~p"/")
+
+      for page <- [lv, other_tab, next_visit] do
+        assert names(page) == ~w(Apple banana)
+        assert has_element?(page, "#sort-form option[value=name][selected]")
+      end
+    end
+
+    test "a habit that is done moves to its place in the chosen order", context do
+      %{conn: conn, scope: scope} = context
+      banana = habit_fixture(scope, name: "banana", days_ago: 8)
+      habit_fixture(scope, name: "Apple", days_ago: 4)
+      {:ok, _} = Habits.put_sort(scope, "last_done")
+      {:ok, lv, _html} = live(conn, ~p"/")
+      assert names(lv) == ~w(banana Apple)
+      render_click(lv, "complete", %{"id" => banana.id})
+      assert names(lv) == ~w(Apple banana)
+    end
+
+    test "an unknown order falls back to urgency", %{conn: conn, scope: scope} do
+      habit_fixture(scope, name: "Fresh")
+      habit_fixture(scope, name: "Late", days_ago: 11)
+      {:ok, _} = Habits.put_sort(scope, "name")
+      {:ok, lv, _html} = live(conn, ~p"/")
+
+      for params <- [%{"sort" => "bogus"}, %{}] do
+        render_change(lv, "sort", params)
+        assert names(lv) == ~w(Late Fresh)
+        assert has_element?(lv, "#sort-form option[value=urgency][selected]")
+      end
+    end
+
     test "moves on when the day changes", %{conn: conn, scope: scope} do
       habit_fixture(scope)
       {:ok, lv, _html} = live(conn, ~p"/")
