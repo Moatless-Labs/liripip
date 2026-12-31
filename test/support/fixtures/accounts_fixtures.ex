@@ -36,6 +36,28 @@ defmodule Liripip.AccountsFixtures do
   end
 
   @doc """
+  Changes the password as soon as this process has read the user from the
+  database, so between checking the old password and what comes after.
+  """
+  def change_password_during_login(user) do
+    test = self()
+    handler = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler,
+      [:liripip, :repo, :query],
+      fn _event, _measurements, metadata, _config ->
+        if self() == test and metadata.source == "users" do
+          :telemetry.detach(handler)
+          {:ok, _} = Accounts.update_user_password(user, %{password: "a brand new one"})
+          send(test, :password_changed)
+        end
+      end,
+      nil
+    )
+  end
+
+  @doc """
   Logs the user in on a device and returns its token for the API.
   """
   def device_token_fixture(user, device_name \\ "Phone") do

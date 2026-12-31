@@ -572,8 +572,10 @@ defmodule Liripip.Accounts do
          {:ok, user} <- log_in(login.email, login.password, visitor) do
       {token, user_token} = UserToken.build_device_token(user, login.device_name)
       Repo.delete_all(from t in UserToken.expired_devices_query(), where: t.user_id == ^user.id)
-      Repo.insert!(user_token)
-      {:ok, token}
+
+      if insert_login_token(user, user_token),
+        do: {:ok, token},
+        else: {:error, :invalid_credentials}
     end
   end
 
@@ -620,6 +622,25 @@ defmodule Liripip.Accounts do
   end
 
   ## Token helper
+
+  # Changing the password deletes all tokens, but can't see one that is still to
+  # come. So this refuses if the password isn't the one that was checked. The
+  # lock makes a change that comes later wait until the token is there to delete.
+  defp insert_login_token(user, user_token) do
+    {:ok, inserted?} =
+      Repo.transact(fn ->
+        unchanged = from u in User, where: u.id == ^user.id, lock: "FOR SHARE"
+
+        if Repo.exists?(where(unchanged, hashed_password: ^user.hashed_password)) do
+          Repo.insert!(user_token)
+          {:ok, true}
+        else
+          {:ok, false}
+        end
+      end)
+
+    inserted?
+  end
 
   defp update_user_and_delete_all_tokens(changeset) do
     Repo.transact(fn ->

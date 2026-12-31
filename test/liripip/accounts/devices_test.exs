@@ -88,6 +88,14 @@ defmodule Liripip.Accounts.DevicesTest do
     refute Accounts.get_user_and_device(token)
   end
 
+  test "the old password is of no use if it changes during the login", context do
+    %{user: user, visitor: visitor} = context
+    change_password_during_login(user)
+    assert Accounts.log_in_device(attrs(user), visitor) == {:error, :invalid_credentials}
+    assert_received :password_changed
+    assert Accounts.list_devices(user) == []
+  end
+
   test "nonsense isn't a token" do
     for token <- ["", "oops", "%%%", String.duplicate("a", 43)],
         do: refute(Accounts.get_user_and_device(token))
