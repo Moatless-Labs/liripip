@@ -439,15 +439,17 @@ defmodule Liripip.Habits do
   Returns `nil` if the habit does not exist or belongs to someone else.
   """
   def get_statistics(%Scope{} = scope, id, today) do
-    if habit = scope |> habits_query() |> Repo.get(id) do
-      [{gaps, _periods, days}] = load_gaps([habit])
-
+    # Every habit has a completion, unless it was deleted a moment ago
+    with %Habit{} = habit <- scope |> habits_query() |> Repo.get(id),
+         [{gaps, _periods, [_ | _] = days}] <- load_gaps([habit]) do
       %{
         habit: put_urgency(habit, today),
         gaps: Enum.reverse(gaps),
         summary: Statistics.summarize(gaps),
         first_completed_on: Enum.min(days, Date)
       }
+    else
+      _ -> nil
     end
   end
 

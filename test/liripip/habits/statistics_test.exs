@@ -91,6 +91,14 @@ defmodule Liripip.Habits.StatisticsTest do
       refute Habits.get_statistics(user_scope_fixture(), habit.id, today)
     end
 
+    test "get_statistics/3 copes with a habit that is being deleted", context do
+      %{scope: scope, today: today} = context
+      habit = habit_fixture(scope)
+      # What it sees when the habit goes away between its two queries
+      Repo.delete_all(Habits.Completion)
+      refute Habits.get_statistics(scope, habit.id, today)
+    end
+
     test "changing an interval doesn't rewrite the past", %{scope: scope, today: today} do
       habit = habit_done(scope, "Oven", [50, 20])
       {:ok, _} = Habits.update_habit(scope, habit, %{interval_count: 40})
