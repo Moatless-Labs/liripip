@@ -272,6 +272,17 @@ defmodule Liripip.Habits do
     end)
   end
 
+  @doc """
+  Takes back that a habit was just archived, as if it never happened.
+
+  Returns `{:error, :not_found}` if it no longer exists.
+  """
+  def undo_archive_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      habit |> Ecto.Changeset.change(archived_at: nil) |> Repo.update()
+    end)
+  end
+
   defp remember_archive_period(_scope, %Habit{archived_at: nil}), do: nil
 
   defp remember_archive_period(scope, habit) do

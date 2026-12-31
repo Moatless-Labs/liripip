@@ -310,6 +310,18 @@ defmodule Liripip.HabitsTest do
       assert archived_on == Date.add(today, -30)
     end
 
+    test "undoing leaves no trace, also after midnight", %{scope: scope} do
+      habit = habit_fixture(scope)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+      yesterday = DateTime.add(DateTime.utc_now(:second), -1, :day)
+      Repo.update_all(Habit, set: [archived_at: yesterday])
+      assert {:ok, %{archived_at: nil}} = Habits.undo_archive_habit(scope, archived)
+      assert Repo.all(ArchivePeriod) == []
+
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert Habits.undo_archive_habit(scope, archived) == {:error, :not_found}
+    end
+
     test "say when the habit is gone", %{scope: scope} do
       habit = habit_fixture(scope)
       {:ok, _} = Habits.delete_habit(scope, habit)
@@ -349,6 +361,7 @@ defmodule Liripip.HabitsTest do
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.archive_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.restore_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.undo_archive_habit(scope, habit) end
     {:ok, _} = Habits.archive_habit(owner, habit)
     assert Habits.list_archived_habits(scope) == []
     assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end

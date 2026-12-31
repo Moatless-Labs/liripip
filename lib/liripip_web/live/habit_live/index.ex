@@ -425,7 +425,7 @@ defmodule LiripipWeb.HabitLive.Index do
   defp revert({:removed, completion}, scope),
     do: Habits.undo_delete_completion(scope, completion)
 
-  defp revert({:archived, habit}, scope), do: Habits.restore_habit(scope, habit)
+  defp revert({:archived, habit}, scope), do: Habits.undo_archive_habit(scope, habit)
 
   defp load_habits(socket) do
     scope = socket.assigns.current_scope
