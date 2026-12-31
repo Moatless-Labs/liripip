@@ -116,7 +116,7 @@ copies running side by side would each count on their own.
 
 | Variable | Default | |
 | --- | --- | --- |
-| `SECRET_KEY_BASE` | required | Signs cookies. Changing it logs everyone out. |
+| `SECRET_KEY_BASE` | required | Signs cookies. Changing it logs everyone out of the website, but not out of [apps](#apps). |
 | `POSTGRES_PASSWORD` | required | Only used when the database is first created. Letters and digits only. |
 | `PHX_HOST` | `localhost` | The domain people visit |
 | `LIRIPIP_PORT` | `4000` | The port on this machine |
@@ -133,7 +133,7 @@ copies running side by side would each count on their own.
 
 Apps can use the [API](docs/api.md) of any Liripip server. They log in with your
 email and password, and get a token of their own that you can revoke in your
-settings.
+settings. Changing or resetting your password revokes all of them.
 
 ## Development
 
