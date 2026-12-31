@@ -16,6 +16,9 @@ defmodule LiripipWeb.HabitLive.Format do
 
   def date(date), do: Calendar.strftime(date, "%b %-d, %Y")
 
+  def confirm_delete(habit),
+    do: "Delete \u201C#{habit.name}\u201D and its history? This can't be undone."
+
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{n} #{noun}s"
 end

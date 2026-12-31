@@ -56,6 +56,12 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  Whether the user has any archived habits.
+  """
+  def any_archived?(%Scope{user: user}),
+    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id and not is_nil(h.archived_at))
+
+  @doc """
   Gets one habit with its urgency on the given day.
 
   Raises `Ecto.NoResultsError` if it does not exist, is archived, or belongs to

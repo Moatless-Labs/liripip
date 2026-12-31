@@ -42,6 +42,12 @@ defmodule LiripipWeb.HabitLive.Index do
         />
       </ul>
 
+      <p :if={@any_archived?} class="mt-6">
+        <.link id="archived-link" navigate={~p"/habits/archived"} class="underline">
+          Archived habits
+        </.link>
+      </p>
+
       <.undo_toast undo={@undo} />
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
@@ -290,7 +296,13 @@ defmodule LiripipWeb.HabitLive.Index do
   defp load_habits(socket) do
     scope = socket.assigns.current_scope
     today = Habits.today(scope)
-    socket = assign(socket, today: today, habits: Habits.list_habits(scope, today))
+
+    socket =
+      assign(socket,
+        today: today,
+        habits: Habits.list_habits(scope, today),
+        any_archived?: Habits.any_archived?(scope)
+      )
 
     if socket.assigns.history,
       do: load_history(socket, socket.assigns.history_limit),

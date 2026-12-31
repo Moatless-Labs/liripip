@@ -74,7 +74,7 @@ defmodule LiripipWeb.HabitLive.Components do
               type="button"
               class="cursor-pointer text-error underline"
               phx-click={JS.push("delete", value: %{id: @habit.id})}
-              data-confirm={"Delete \u201C#{@habit.name}\u201D and its history? This can't be undone."}
+              data-confirm={Format.confirm_delete(@habit)}
             >
               Delete
             </button>
