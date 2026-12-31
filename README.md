@@ -94,6 +94,8 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | Signups by one visitor | 10 in an hour |
 | Password reset emails to one address | 3 in an hour |
 | Password resets asked for by one visitor | 20 in an hour |
+| Email changes by one account | 10 in an hour |
+| Email change messages to one address | 3 in an hour |
 
 The time runs from the first attempt. After too many, people are told how long
 is left.

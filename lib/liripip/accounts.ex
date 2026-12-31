@@ -16,6 +16,8 @@ defmodule Liripip.Accounts do
   @signups_per_visitor {10, :timer.hours(1)}
   @password_resets_per_email {3, :timer.hours(1)}
   @password_resets_per_visitor {20, :timer.hours(1)}
+  @email_changes_per_account {10, :timer.hours(1)}
+  @email_changes_per_email {3, :timer.hours(1)}
 
   ## Database getters
 
@@ -228,12 +230,47 @@ defmodule Liripip.Accounts do
   """
   def mail_enabled?, do: Application.fetch_env!(:liripip, :mail_enabled)
 
-  @doc """
-  Updates the user email without confirming the new address.
+  @doc ~S"""
+  Changes the email of a user, after they confirm the new one if mail is on.
 
-  For installations that cannot send email. Callers must have checked sudo mode.
+  Refused after too many changes to one account, or too many messages to one
+  address.
+
+  ## Examples
+
+      iex> request_email_change(user, attrs, &url(~p"/users/settings/confirm-email/#{&1}"))
+      {:ok, :confirmation_sent}
+
   """
-  def update_user_email_without_confirmation(user, attrs) do
+  def request_email_change(%User{} = user, attrs, update_email_url_fun) do
+    # Like at signup, mistakes don't count, but asking whether an email is taken does
+    with {:ok, _} <-
+           user
+           |> change_user_email(attrs, validate_unique: false)
+           |> Ecto.Changeset.apply_action(:update),
+         :ok <- RateLimit.attempt({:email_change_account, user.id}, @email_changes_per_account) do
+      if mail_enabled?(),
+        do: send_email_change(user, attrs, update_email_url_fun),
+        else:
+          with(
+            {:ok, _} <- update_user_email_without_confirmation(user, attrs),
+            do: {:ok, :changed}
+          )
+    end
+  end
+
+  defp send_email_change(user, attrs, update_email_url_fun) do
+    with {:ok, changed} <-
+           user |> change_user_email(attrs) |> Ecto.Changeset.apply_action(:update),
+         by_email = {:email_change_email, email_key(changed.email)},
+         :ok <- RateLimit.attempt(by_email, @email_changes_per_email) do
+      deliver_user_update_email_instructions(changed, user.email, update_email_url_fun)
+      {:ok, :confirmation_sent}
+    end
+  end
+
+  # For installations that cannot send mail
+  defp update_user_email_without_confirmation(user, attrs) do
     user
     |> User.email_changeset(attrs)
     |> Repo.update()

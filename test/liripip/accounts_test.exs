@@ -316,6 +316,37 @@ defmodule Liripip.AccountsTest do
     end
   end
 
+  describe "request_email_change/3" do
+    defp change_email(user, email),
+      do: Accounts.request_email_change(user, %{email: email}, & &1)
+
+    test "sends 3 messages to one address, whoever asks" do
+      email = unique_user_email()
+
+      for _ <- 1..3 do
+        assert change_email(user_fixture(), email) == {:ok, :confirmation_sent}
+        assert_received {:email, %{to: [{_, ^email}]}}
+      end
+
+      assert {:error, {:rate_limited, _}} = change_email(user_fixture(), email)
+      refute_received {:email, _}
+    end
+
+    test "refuses an account after 10 changes, not counting mistakes" do
+      user = user_fixture()
+      taken = user_fixture().email
+      for _ <- 1..11, do: assert({:error, %Ecto.Changeset{}} = change_email(user, "oops"))
+
+      for _ <- 1..10 do
+        assert {:error, changeset} = change_email(user, taken)
+        assert %{email: ["has already been taken"]} = errors_on(changeset)
+      end
+
+      assert {:error, {:rate_limited, _}} = change_email(user, taken)
+      assert {:ok, _} = change_email(user_fixture(), unique_user_email())
+    end
+  end
+
   describe "change_user_password/3" do
     test "returns a user changeset" do
       assert %Ecto.Changeset{} = changeset = Accounts.change_user_password(%User{})

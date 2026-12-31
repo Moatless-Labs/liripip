@@ -87,6 +87,13 @@ defmodule LiripipWeb.UserLive.SettingsTest do
       assert Accounts.get_user_by_email(user.email)
     end
 
+    test "says how long to wait after too many changes", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+      form = form(lv, "#email_form", %{"user" => %{"email" => unique_user_email()}})
+      for _ <- 1..3, do: render_submit(form)
+      assert render_submit(form) =~ "Too many email changes. Try again in 1 hour."
+    end
+
     test "renders errors with invalid data (phx-change)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
 
