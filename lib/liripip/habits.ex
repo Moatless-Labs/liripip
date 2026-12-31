@@ -10,7 +10,7 @@ defmodule Liripip.Habits do
   import Ecto.Query, warn: false
 
   alias Liripip.Accounts.{Scope, User}
-  alias Liripip.Habits.{Completion, Group, Habit, Urgency}
+  alias Liripip.Habits.{Completion, Group, Habit, PastInterval, Urgency}
   alias Liripip.Repo
 
   @doc """
@@ -176,11 +176,40 @@ defmodule Liripip.Habits do
 
   @doc """
   Updates the name, interval or group of a habit. See `create_habit/2` for groups.
+
+  Remembers the interval it had before, if that changes.
   """
   def update_habit(%Scope{} = scope, %Habit{} = habit, attrs) do
     authorize!(scope, habit)
-    habit |> Habit.changeset(attrs) |> save_in_group(scope, &Repo.update/1)
+
+    habit
+    |> Habit.changeset(attrs)
+    |> save_in_group(scope, fn changeset ->
+      remember_interval(changeset, today(scope))
+      Repo.update(changeset)
+    end)
   end
+
+  defp remember_interval(%{valid?: true, data: habit, changes: changes}, today) do
+    # Read again, because another tab may have changed it since the form was opened
+    old =
+      Repo.one(
+        from h in Habit,
+          where: h.id == ^habit.id,
+          select: map(h, [:interval_count, :interval_unit]),
+          lock: "FOR UPDATE"
+      )
+
+    if old && Map.merge(old, Map.take(changes, Map.keys(old))) != old do
+      # After a second change on one day, the first one of that day still says
+      # what applied until then
+      %PastInterval{habit_id: habit.id, changed_on: today}
+      |> Map.merge(old)
+      |> Repo.insert!(on_conflict: :nothing, conflict_target: [:habit_id, :changed_on])
+    end
+  end
+
+  defp remember_interval(_invalid, _today), do: nil
 
   @doc """
   A changeset for the edit habit form.

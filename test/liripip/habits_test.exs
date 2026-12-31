@@ -5,7 +5,7 @@ defmodule Liripip.HabitsTest do
   import Liripip.HabitsFixtures
 
   alias Liripip.Habits
-  alias Liripip.Habits.{Completion, Habit}
+  alias Liripip.Habits.{Completion, Habit, PastInterval}
 
   setup do
     scope = user_scope_fixture()
@@ -220,6 +220,45 @@ defmodule Liripip.HabitsTest do
       assert Habits.undo_delete_completion(other, context.completion) == {:error, :not_found}
       {:ok, _} = Habits.delete_habit(scope, context.habit)
       assert Habits.undo_delete_completion(scope, context.completion) == {:error, :not_found}
+    end
+  end
+
+  describe "changing an interval" do
+    defp past_intervals do
+      for past <- Repo.all(PastInterval), do: {past.interval_count, past.interval_unit}
+    end
+
+    test "remembers the one that applied before that day", %{scope: scope, today: today} do
+      habit = habit_fixture(scope)
+      {:ok, habit} = Habits.update_habit(scope, habit, %{name: "Renamed", interval_count: 10})
+      assert past_intervals() == []
+
+      {:ok, habit} = Habits.update_habit(scope, habit, %{interval_unit: :week})
+      assert [%{changed_on: ^today, habit_id: id}] = Repo.all(PastInterval)
+      assert id == habit.id
+
+      {:ok, _} = Habits.update_habit(scope, habit, %{interval_count: 3})
+      assert past_intervals() == [{10, :day}]
+    end
+
+    test "uses the saved interval when the form was opened earlier", %{scope: scope} do
+      old_copy = habit_fixture(scope)
+      {:ok, _} = Habits.update_habit(scope, old_copy, %{interval_count: 20})
+      Repo.update_all(PastInterval, set: [changed_on: ~D[2026-01-01]])
+      {:ok, _} = Habits.update_habit(scope, old_copy, %{interval_count: 30})
+      assert Enum.sort(past_intervals()) == [{10, :day}, {20, :day}]
+    end
+
+    test "remembers nothing when it isn't saved", %{scope: scope} do
+      habit = habit_fixture(scope)
+      group_fixture(scope, "Kitchen")
+
+      for wrong <- [%{name: ""}, %{new_group_name: "kitchen"}] do
+        attrs = Map.put(wrong, :interval_count, 5)
+        assert {:error, _} = Habits.update_habit(scope, habit, attrs)
+      end
+
+      assert past_intervals() == []
     end
   end
 
