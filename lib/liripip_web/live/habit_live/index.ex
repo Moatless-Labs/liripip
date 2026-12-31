@@ -52,9 +52,13 @@ defmodule LiripipWeb.HabitLive.Index do
       </.form>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".SortForm">
         // LiveView leaves a focused menu alone, so it would keep showing the old
-        // order after another tab or device changed it
+        // order after another tab or device changed it. A choice made without a
+        // connection is lost, and the menu must not look as if it was saved.
         export default {
-          updated() {
+          mounted() { this.showSaved() },
+          reconnected() { this.showSaved() },
+          updated() { this.showSaved() },
+          showSaved() {
             this.el.querySelector("select").value = this.el.dataset.sort
           }
         }
