@@ -396,7 +396,11 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, ".tile")
       assert has_element?(lv, "#undo", "Archived: Call mom")
 
+      # Even if midnight passes in between, this doesn't count as time in the archive
+      yesterday = DateTime.add(DateTime.utc_now(:second), -1, :day)
+      Liripip.Repo.update_all(Habits.Habit, set: [archived_at: yesterday])
       lv |> element("#undo button") |> render_click()
+      assert Liripip.Repo.all(Habits.ArchivePeriod) == []
       assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
       refute has_element?(lv, "#archived-link")
     end

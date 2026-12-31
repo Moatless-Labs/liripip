@@ -21,6 +21,7 @@ the longer it's been, the longer the tail.
 - **Correct a mistake** later under History in the details, where you can remove past dates.
 - **Sort** by urgency, due date, name, or when you last did it. Your account remembers the choice.
 - **Group** habits, such as Kitchen or Health, to give each group its own section.
+- **Statistics** show how often you really do something, and which habits run late most often.
 - **Archive** a habit you don't need for now. It keeps its history and can be restored.
 - Open the details to record an earlier day, edit the habit, or delete it.
 

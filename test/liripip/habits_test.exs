@@ -5,7 +5,7 @@ defmodule Liripip.HabitsTest do
   import Liripip.HabitsFixtures
 
   alias Liripip.Habits
-  alias Liripip.Habits.{Completion, Habit}
+  alias Liripip.Habits.{ArchivePeriod, Completion, Habit, PastInterval}
 
   setup do
     scope = user_scope_fixture()
@@ -223,6 +223,56 @@ defmodule Liripip.HabitsTest do
     end
   end
 
+  describe "changing an interval" do
+    defp past_intervals do
+      for past <- Repo.all(PastInterval), do: {past.interval_count, past.interval_unit}
+    end
+
+    test "remembers the one that applied before that day", %{scope: scope, today: today} do
+      habit = habit_fixture(scope)
+      {:ok, habit} = Habits.update_habit(scope, habit, %{name: "Renamed", interval_count: 10})
+      assert past_intervals() == []
+
+      {:ok, habit} = Habits.update_habit(scope, habit, %{interval_unit: :week})
+      assert [%{changed_on: ^today, habit_id: id}] = Repo.all(PastInterval)
+      assert id == habit.id
+
+      {:ok, _} = Habits.update_habit(scope, habit, %{interval_count: 3})
+      assert past_intervals() == [{10, :day}]
+    end
+
+    test "uses the saved interval when the form was opened earlier", %{scope: scope} do
+      old_copy = habit_fixture(scope)
+      {:ok, _} = Habits.update_habit(scope, old_copy, %{interval_count: 20})
+      Repo.update_all(PastInterval, set: [changed_on: ~D[2026-01-01]])
+      {:ok, _} = Habits.update_habit(scope, old_copy, %{interval_count: 30})
+      assert Enum.sort(past_intervals()) == [{10, :day}, {20, :day}]
+    end
+
+    test "stays in order when the timezone changes in between", %{scope: scope} do
+      # These two are always 25 hours apart, so never on the same date
+      ahead = put_in(scope.user.timezone, "Pacific/Kiritimati")
+      behind = put_in(scope.user.timezone, "Pacific/Pago_Pago")
+      habit = habit_fixture(scope)
+
+      {:ok, habit} = Habits.update_habit(ahead, habit, %{interval_count: 20})
+      {:ok, _} = Habits.update_habit(behind, habit, %{interval_count: 30})
+      assert past_intervals() == [{10, :day}]
+    end
+
+    test "remembers nothing when it isn't saved", %{scope: scope} do
+      habit = habit_fixture(scope)
+      group_fixture(scope, "Kitchen")
+
+      for wrong <- [%{name: ""}, %{new_group_name: "kitchen"}] do
+        attrs = Map.put(wrong, :interval_count, 5)
+        assert {:error, _} = Habits.update_habit(scope, habit, attrs)
+      end
+
+      assert past_intervals() == []
+    end
+  end
+
   describe "archive_habit/2 and restore_habit/2" do
     test "put a habit away and bring it back with its history", %{scope: scope, today: today} do
       habit = habit_fixture(scope, days_ago: 12)
@@ -252,6 +302,35 @@ defmodule Liripip.HabitsTest do
 
       {:ok, restored} = Habits.restore_habit(scope, archived)
       assert {:ok, _} = Habits.complete_habit(scope, restored)
+    end
+
+    test "remember how long the habit was away", %{scope: scope, today: today} do
+      habit = habit_fixture(scope, days_ago: 40)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      {:ok, _} = Habits.restore_habit(scope, habit)
+      assert Repo.all(ArchivePeriod) == []
+
+      since = DateTime.add(DateTime.utc_now(:second), -30, :day)
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      Repo.update_all(Habit, set: [archived_at: since])
+      # Archiving again from another tab doesn't start over
+      assert {:ok, %{archived_at: ^since}} = Habits.archive_habit(scope, habit)
+
+      for _ <- 1..2, do: assert({:ok, %{archived_at: nil}} = Habits.restore_habit(scope, habit))
+      assert [%{archived_on: archived_on, restored_on: ^today}] = Repo.all(ArchivePeriod)
+      assert archived_on == Date.add(today, -30)
+    end
+
+    test "undoing leaves no trace, also after midnight", %{scope: scope} do
+      habit = habit_fixture(scope)
+      {:ok, archived} = Habits.archive_habit(scope, habit)
+      yesterday = DateTime.add(DateTime.utc_now(:second), -1, :day)
+      Repo.update_all(Habit, set: [archived_at: yesterday])
+      assert {:ok, %{archived_at: nil}} = Habits.undo_archive_habit(scope, archived)
+      assert Repo.all(ArchivePeriod) == []
+
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert Habits.undo_archive_habit(scope, archived) == {:error, :not_found}
     end
 
     test "say when the habit is gone", %{scope: scope} do
@@ -293,6 +372,7 @@ defmodule Liripip.HabitsTest do
     assert_raise FunctionClauseError, fn -> Habits.complete_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.archive_habit(scope, habit) end
     assert_raise FunctionClauseError, fn -> Habits.restore_habit(scope, habit) end
+    assert_raise FunctionClauseError, fn -> Habits.undo_archive_habit(scope, habit) end
     {:ok, _} = Habits.archive_habit(owner, habit)
     assert Habits.list_archived_habits(scope) == []
     assert_raise FunctionClauseError, fn -> Habits.list_completions(scope, habit, 1) end

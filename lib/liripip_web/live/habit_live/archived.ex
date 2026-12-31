@@ -32,6 +32,13 @@ defmodule LiripipWeb.HabitLive.Archived do
             <p>{Format.interval(habit)}, last done {Format.date(habit.last_completed_on)}</p>
           </div>
           <div class="flex items-center gap-5">
+            <.link
+              navigate={~p"/habits/#{habit}/statistics"}
+              class="underline"
+              aria-label={"Statistics of #{habit.name}"}
+            >
+              Statistics
+            </.link>
             <.button
               phx-click={JS.push("restore", value: %{id: habit.id})}
               aria-label={"Restore #{habit.name}"}

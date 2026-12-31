@@ -10,7 +10,17 @@ defmodule Liripip.Habits do
   import Ecto.Query, warn: false
 
   alias Liripip.Accounts.{Scope, User}
-  alias Liripip.Habits.{Completion, Group, Habit, Urgency}
+
+  alias Liripip.Habits.{
+    ArchivePeriod,
+    Completion,
+    Group,
+    Habit,
+    PastInterval,
+    Statistics,
+    Urgency
+  }
+
   alias Liripip.Repo
 
   @doc """
@@ -27,7 +37,10 @@ defmodule Liripip.Habits do
   @doc """
   The current date where the user is.
   """
-  def today(%Scope{user: user}), do: user.timezone |> DateTime.now!() |> DateTime.to_date()
+  def today(%Scope{} = scope), do: local_date(DateTime.utc_now(), scope)
+
+  defp local_date(datetime, %Scope{user: user}),
+    do: datetime |> DateTime.shift_zone!(user.timezone) |> DateTime.to_date()
 
   @doc """
   Lists habits with their urgency on the given day, leaving out archived ones.
@@ -85,6 +98,12 @@ defmodule Liripip.Habits do
     )
     |> Repo.all()
   end
+
+  @doc """
+  Whether the user has any habits, archived or not.
+  """
+  def any_habits?(%Scope{user: user}),
+    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id)
 
   @doc """
   Whether the user has any archived habits.
@@ -176,11 +195,45 @@ defmodule Liripip.Habits do
 
   @doc """
   Updates the name, interval or group of a habit. See `create_habit/2` for groups.
+
+  Remembers the interval it had before, if that changes.
   """
   def update_habit(%Scope{} = scope, %Habit{} = habit, attrs) do
     authorize!(scope, habit)
-    habit |> Habit.changeset(attrs) |> save_in_group(scope, &Repo.update/1)
+
+    habit
+    |> Habit.changeset(attrs)
+    |> save_in_group(scope, fn changeset ->
+      remember_interval(changeset, today(scope))
+      Repo.update(changeset)
+    end)
   end
+
+  defp remember_interval(%{valid?: true, data: habit, changes: changes}, today) do
+    # Read again, because another tab may have changed it since the form was opened
+    old =
+      Repo.one(
+        from h in Habit,
+          where: h.id == ^habit.id,
+          select: map(h, [:interval_count, :interval_unit]),
+          lock: "FOR UPDATE"
+      )
+
+    if old && Map.merge(old, Map.take(changes, Map.keys(old))) != old do
+      latest = from p in PastInterval, where: p.habit_id == ^habit.id, select: max(p.changed_on)
+      # Moving to an earlier timezone can make today a day before the latest
+      # change, but the changes have to stay in order
+      changed_on = Enum.max([today, Repo.one(latest) || today], Date)
+
+      # After a second change on one day, the first one of that day still says
+      # what applied until then
+      %PastInterval{habit_id: habit.id, changed_on: changed_on}
+      |> Map.merge(old)
+      |> Repo.insert!(on_conflict: :nothing, conflict_target: [:habit_id, :changed_on])
+    end
+  end
+
+  defp remember_interval(_invalid, _today), do: nil
 
   @doc """
   A changeset for the edit habit form.
@@ -203,24 +256,66 @@ defmodule Liripip.Habits do
 
   Returns `{:error, :not_found}` if it no longer exists.
   """
-  def archive_habit(%Scope{} = scope, %Habit{} = habit),
-    do: set_archived_at(scope, habit, DateTime.utc_now(:second))
+  def archive_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      # Keeps the first time if another tab archived it already
+      archived_at = habit.archived_at || DateTime.utc_now(:second)
+      habit |> Ecto.Changeset.change(archived_at: archived_at) |> Repo.update()
+    end)
+  end
 
   @doc """
   Brings back an archived habit. It is due as if it had never been away.
 
+  Remembers how long it was away, unless it is back on the same day. Returns
+  `{:error, :not_found}` if it no longer exists.
+  """
+  def restore_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      remember_archive_period(scope, habit)
+      habit |> Ecto.Changeset.change(archived_at: nil) |> Repo.update()
+    end)
+  end
+
+  @doc """
+  Takes back that a habit was just archived, as if it never happened.
+
   Returns `{:error, :not_found}` if it no longer exists.
   """
-  def restore_habit(%Scope{} = scope, %Habit{} = habit), do: set_archived_at(scope, habit, nil)
+  def undo_archive_habit(%Scope{} = scope, %Habit{} = habit) do
+    update_locked(scope, habit, fn habit ->
+      habit |> Ecto.Changeset.change(archived_at: nil) |> Repo.update()
+    end)
+  end
 
-  defp set_archived_at(scope, habit, archived_at) do
+  defp remember_archive_period(_scope, %Habit{archived_at: nil}), do: nil
+
+  defp remember_archive_period(scope, habit) do
+    today = today(scope)
+    last = from c in Completion, where: c.habit_id == ^habit.id, select: max(c.completed_on)
+    # In another timezone than back then this can come out as a day before the
+    # last completion, which can't be: archived habits aren't done
+    archived_on = Enum.max([local_date(habit.archived_at, scope), Repo.one(last)], Date)
+
+    if Date.before?(archived_on, today),
+      do:
+        Repo.insert!(%ArchivePeriod{
+          habit_id: habit.id,
+          archived_on: archived_on,
+          restored_on: today
+        })
+  end
+
+  defp update_locked(scope, habit, update) do
     authorize!(scope, habit)
-    query = from h in Habit, where: h.id == ^habit.id, select: h
 
-    case Repo.update_all(query, set: [archived_at: archived_at]) do
-      {1, [habit]} -> tap_ok({:ok, habit}, scope)
-      {0, []} -> {:error, :not_found}
-    end
+    Repo.transact(fn ->
+      case Repo.one(from h in Habit, where: h.id == ^habit.id, lock: "FOR UPDATE") do
+        nil -> {:error, :not_found}
+        habit -> update.(habit)
+      end
+    end)
+    |> tap_ok(scope)
   end
 
   @doc """
@@ -335,6 +430,103 @@ defmodule Liripip.Habits do
 
   defp only_completion?(%Completion{habit_id: habit_id}),
     do: Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit_id), :count) == 1
+
+  @doc """
+  Works out how a habit is really going. Archived habits have statistics too.
+
+  Returns the habit, its gaps with the latest first, their summary, and the day
+  of the first completion. See `Liripip.Habits.Statistics` for what they mean.
+  Returns `nil` if the habit does not exist or belongs to someone else.
+  """
+  def get_statistics(%Scope{} = scope, id, today) do
+    # Every habit has a completion, unless it was deleted a moment ago
+    with %Habit{} = habit <- scope |> habits_query() |> Repo.get(id),
+         [{gaps, _periods, [_ | _] = days}] <- load_gaps([habit]) do
+      %{
+        habit: put_urgency(habit, today),
+        gaps: Enum.reverse(gaps),
+        summary: Statistics.summarize(gaps),
+        first_completed_on: Enum.min(days, Date)
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  # For each habit its gaps, archive periods and days of completion
+  defp load_gaps(habits) do
+    ids = Enum.map(habits, & &1.id)
+
+    by_habit = fn schema ->
+      from(r in schema, where: r.habit_id in ^ids) |> Repo.all() |> Enum.group_by(& &1.habit_id)
+    end
+
+    completions = by_habit.(Completion)
+    intervals = by_habit.(PastInterval)
+    periods = by_habit.(ArchivePeriod)
+
+    for habit <- habits do
+      days = Enum.map(Map.get(completions, habit.id, []), & &1.completed_on)
+      periods = Map.get(periods, habit.id, [])
+      gaps = Statistics.gaps(habit, days, Map.get(intervals, habit.id, []), periods)
+      {gaps, periods, days}
+    end
+  end
+
+  @months_in_overview 12
+
+  @doc """
+  Counts all completions in each of the last twelve months, oldest first, as
+  `{first_day_of_month, count}`. Includes archived habits.
+  """
+  def count_completions_by_month(%Scope{} = scope, today) do
+    this_month = Date.beginning_of_month(today)
+    months = for n <- (@months_in_overview - 1)..0//-1, do: Date.shift(this_month, month: -n)
+
+    counts =
+      from(c in Completion,
+        join: h in assoc(c, :habit),
+        where: h.user_id == ^scope.user.id and c.completed_on >= ^hd(months),
+        group_by: selected_as(:month),
+        select:
+          {selected_as(type(fragment("date_trunc('month', ?)", c.completed_on), :date), :month),
+           count()}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    for month <- months, do: {month, Map.get(counts, month, 0)}
+  end
+
+  @neglected_limit 5
+  @neglected_min_gaps 3
+
+  @doc """
+  Lists up to five active habits that run late most often, the worst first.
+
+  Returns `%{habit, late, total}`, where `total` counts gaps. The time since the
+  last completion counts as a late gap once the habit is overdue. A habit needs
+  three gaps, so that a single slip doesn't put it at the top.
+  """
+  def list_neglected_habits(%Scope{} = scope, today) do
+    habits = list_habits(scope, today)
+
+    habits
+    |> Enum.zip_with(load_gaps(habits), fn habit, {gaps, periods, _days} ->
+      %{on_time: on_time, total: total} = Statistics.summarize(gaps)
+      overdue = if overdue?(habit, periods, today), do: 1, else: 0
+      %{habit: habit, late: total - on_time + overdue, total: total + overdue}
+    end)
+    |> Enum.filter(&(&1.late > 0 and &1.total >= @neglected_min_gaps))
+    # Equal ones stay in the order of urgency
+    |> Enum.sort_by(&{&1.late / &1.total, &1.late}, :desc)
+    |> Enum.take(@neglected_limit)
+  end
+
+  defp overdue?(habit, periods, today) do
+    habit.urgency.days_left < 0 and
+      not Statistics.archived_between?(periods, habit.last_completed_on, today)
+  end
 
   @doc """
   Lists the user's groups in the order they chose, with their numbers of habits.

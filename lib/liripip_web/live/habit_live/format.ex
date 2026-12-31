@@ -10,6 +10,27 @@ defmodule LiripipWeb.HabitLive.Format do
   def interval(%{interval_count: 1, interval_unit: unit}), do: "Every #{unit}"
   def interval(%{interval_count: n, interval_unit: unit}), do: "Every #{count(n, "#{unit}")}"
 
+  def days(count), do: count(count, "day")
+  def times(count), do: count(count, "time")
+
+  @days_in %{day: 1, week: 7, month: 30.4375, year: 365.25}
+  @smaller %{year: :month, month: :week, week: :day}
+
+  @doc """
+  An average number of days in the unit of the habit, to compare it with what
+  was set. Uses a smaller unit for less than one of those.
+  """
+  def average(days, unit) do
+    amount = Float.round(days / @days_in[unit], 1)
+
+    cond do
+      amount < 1 and unit != :day -> average(days, @smaller[unit])
+      amount == 1 -> "every #{unit}"
+      amount == trunc(amount) -> "every #{trunc(amount)} #{unit}s"
+      true -> "every #{amount} #{unit}s"
+    end
+  end
+
   def days_ago(0), do: "today"
   def days_ago(1), do: "yesterday"
   def days_ago(days), do: "#{days} days ago"
