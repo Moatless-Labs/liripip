@@ -47,6 +47,7 @@ defmodule LiripipWeb.Router do
     live_session :require_authenticated_user,
       on_mount: [{LiripipWeb.UserAuth, :require_authenticated}] do
       live "/", HabitLive.Index, :index
+      live "/habits/new", HabitLive.Index, :new
 
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email

@@ -61,4 +61,42 @@ defmodule LiripipWeb.HabitLiveTest do
       assert names(lv) == ["Water the plants"]
     end
   end
+
+  describe "adding a habit" do
+    test "asks for a name, an interval and the last time", %{conn: conn, scope: scope} do
+      today = Liripip.Habits.today(scope)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      lv |> element("#new-habit") |> render_click()
+      assert_patch(lv, ~p"/habits/new")
+
+      # Done today unless told otherwise
+      assert has_element?(lv, "#habit_last_completed_on[value='#{today}']")
+
+      lv
+      |> form("#habit-form",
+        habit: %{
+          name: "Call mom",
+          interval_count: 2,
+          interval_unit: "week",
+          last_completed_on: Date.add(today, -4)
+        }
+      )
+      |> render_submit()
+
+      assert_patch(lv, ~p"/")
+      assert has_element?(lv, ".tile", "Call mom")
+      assert has_element?(lv, ".tile", "10 days left")
+    end
+
+    test "explains mistakes while typing and when saving", %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, ~p"/habits/new")
+      future = Date.add(Liripip.Habits.today(scope), 1)
+
+      assert lv
+             |> form("#habit-form", habit: %{name: "Call mom", last_completed_on: future})
+             |> render_change() =~ "in the future"
+
+      assert lv |> form("#habit-form", habit: %{name: ""}) |> render_submit() =~ "be blank"
+    end
+  end
 end

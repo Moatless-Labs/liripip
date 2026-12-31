@@ -12,6 +12,10 @@ defmodule LiripipWeb.HabitLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} wide>
+      <:actions>
+        <.button id="new-habit" patch={~p"/habits/new"} variant="primary">Add a habit</.button>
+      </:actions>
+
       <h1 class="sr-only">Your habits</h1>
 
       <div :if={@habits == []} id="no-habits" class="mx-auto max-w-md pt-16 text-xl">
@@ -27,6 +31,20 @@ defmodule LiripipWeb.HabitLive.Index do
           <.tile habit={habit} />
         </li>
       </ul>
+
+      <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
+        <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
+          <.habit_fields form={@form} />
+          <.input
+            field={@form[:last_completed_on]}
+            type="date"
+            label="When did you last do it?"
+            max={@today}
+            required
+          />
+          <.button variant="primary" phx-disable-with="Adding...">Add habit</.button>
+        </.form>
+      </.dialog>
     </Layouts.app>
     """
   end
@@ -39,6 +57,33 @@ defmodule LiripipWeb.HabitLive.Index do
     end
 
     {:ok, socket |> assign(:page_title, "Your habits") |> load_habits()}
+  end
+
+  @impl true
+  def handle_params(_params, _uri, socket) do
+    {:noreply, apply_action(socket, socket.assigns.live_action)}
+  end
+
+  defp apply_action(socket, :index), do: assign(socket, form: nil)
+
+  defp apply_action(socket, :new) do
+    # A starting point, so that only the name has to be filled in
+    params = %{"interval_count" => "1", "interval_unit" => "month"}
+    changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
+    assign(socket, form: to_form(changeset))
+  end
+
+  @impl true
+  def handle_event("validate", %{"habit" => params}, socket) do
+    changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
+    {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
+  end
+
+  def handle_event("save", %{"habit" => params}, socket) do
+    case Habits.create_habit(socket.assigns.current_scope, params) do
+      {:ok, _habit} -> {:noreply, push_patch(socket, to: ~p"/")}
+      {:error, changeset} -> {:noreply, assign(socket, form: to_form(changeset))}
+    end
   end
 
   @impl true
