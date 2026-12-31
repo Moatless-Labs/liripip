@@ -57,6 +57,39 @@ defmodule LiripipWeb.UserLive.ResetPasswordTest do
     end
   end
 
+  describe "asking for too many links" do
+    defp ask(conn, email) do
+      {:ok, lv, _html} = live(conn, ~p"/users/reset-password")
+
+      {:ok, _lv, html} =
+        lv
+        |> form("#forgot_password_form", user: %{email: email})
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log-in")
+
+      assert html =~ "If that email has an account"
+    end
+
+    test "sends 3 to one address, whoever asks", %{user: user} do
+      for _ <- 1..3 do
+        ask(build_visitor(), user.email)
+        assert_receive {:email, _}, 1_000
+      end
+
+      ask(build_visitor(), String.upcase(user.email))
+      refute_receive {:email, _}, 100
+    end
+
+    test "sends none after 20 requests by one visitor", %{conn: conn, user: user} do
+      for _ <- 1..20, do: ask(conn, unique_user_email())
+      ask(conn, user.email)
+      refute_receive {:email, _}, 100
+
+      ask(build_visitor(), user.email)
+      assert_receive {:email, _}, 1_000
+    end
+  end
+
   describe "using a link" do
     test "changes the password once and ends other sessions", %{conn: conn, user: user} do
       session = Accounts.generate_user_session_token(user)

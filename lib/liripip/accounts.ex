@@ -14,6 +14,8 @@ defmodule Liripip.Accounts do
   @failed_logins_per_account {10, :timer.minutes(5)}
   @logins_per_visitor {50, :timer.minutes(5)}
   @signups_per_visitor {10, :timer.hours(1)}
+  @password_resets_per_email {3, :timer.hours(1)}
+  @password_resets_per_visitor {20, :timer.hours(1)}
 
   ## Database getters
 
@@ -77,8 +79,8 @@ defmodule Liripip.Accounts do
   end
 
   # Emails are case-insensitive, and longer ones than this can't have an account
-  defp log_in_account_key(email),
-    do: {:log_in_account, email |> String.slice(0, 160) |> String.downcase()}
+  defp log_in_account_key(email), do: {:log_in_account, normalize_email(email)}
+  defp normalize_email(email), do: email |> String.slice(0, 160) |> String.downcase()
 
   @doc """
   Gets a single user.
@@ -273,6 +275,39 @@ defmodule Liripip.Accounts do
       RateLimit.reset(log_in_account_key(user.email), @failed_logins_per_account)
       result
     end
+  end
+
+  @doc ~S"""
+  Emails a link for choosing a new password, if the email has an account.
+
+  Always returns `:ok`, also when there is no account or when there were too
+  many requests from the `visitor` or for the email. Telling them apart would
+  reveal who has an account, or that someone else asked for a link.
+
+  ## Examples
+
+      iex> request_password_reset(email, visitor, &url(~p"/users/reset-password/#{&1}"))
+      :ok
+
+  """
+  def request_password_reset(email, visitor, reset_password_url_fun) when is_binary(email) do
+    with true <- mail_enabled?(),
+         :ok <-
+           RateLimit.attempt({:password_reset_visitor, visitor}, @password_resets_per_visitor),
+         :ok <-
+           RateLimit.attempt(
+             {:password_reset_email, normalize_email(email)},
+             @password_resets_per_email
+           ),
+         %User{} = user <- get_user_by_email(email) do
+      # Sent in the background so that neither the response time nor a mail
+      # failure reveals whether the address has an account.
+      Task.Supervisor.start_child(Liripip.TaskSupervisor, fn ->
+        deliver_user_reset_password_instructions(user, reset_password_url_fun)
+      end)
+    end
+
+    :ok
   end
 
   @doc ~S"""

@@ -81,12 +81,15 @@ docker compose exec app bin/liripip eval 'Liripip.Release.reset_password("me@exa
 | Failed logins to one account | 10 in 5 minutes |
 | Logins by one visitor | 50 in 5 minutes |
 | Signups by one visitor | 10 in an hour |
+| Password reset emails to one address | 3 in an hour |
+| Password resets asked for by one visitor | 20 in an hour |
 
 The time runs from the first attempt. After too many, people are told how long
 is left.
 
-A visitor is one IPv4 address, or one IPv6 `/64` network. Logging in
-or choosing a new password clears the failed logins to that account.
+A visitor is one IPv4 address, or one IPv6 `/64` network. Logging in or
+choosing a new password clears the failed logins to that account. Password
+resets over the limit look like any other, but no email is sent.
 
 The counts are kept in memory. Restarting Liripip clears them, and several
 copies running side by side would each count on their own.
