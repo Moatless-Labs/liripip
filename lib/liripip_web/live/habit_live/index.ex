@@ -175,6 +175,19 @@ defmodule LiripipWeb.HabitLive.Index do
     {:noreply, assign(socket, pinned_id: nil, undo: nil)}
   end
 
+  def handle_event("archive", %{"id" => id}, socket) do
+    with %{} = habit <- Enum.find(socket.assigns.habits, &(&1.id == id)),
+         {:ok, habit} <- Habits.archive_habit(socket.assigns.current_scope, habit) do
+      {:noreply,
+       socket
+       |> clear_flash()
+       |> assign(pinned_id: nil)
+       |> offer_undo("Archived: #{habit.name}", {:archived, habit})}
+    else
+      _ -> {:noreply, put_not_found(socket)}
+    end
+  end
+
   def handle_event("undo", _params, %{assigns: %{undo: nil}} = socket), do: {:noreply, socket}
 
   def handle_event("undo", _params, socket) do
@@ -287,11 +300,13 @@ defmodule LiripipWeb.HabitLive.Index do
     assign(socket, undo: %{ref: ref, message: message, change: change})
   end
 
-  # Both fail harmlessly if another tab already did the same
+  # These fail harmlessly if another tab already did the same
   defp revert({:completed, completion}, scope), do: Habits.delete_completion(scope, completion.id)
 
   defp revert({:removed, habit, date}, scope),
     do: Habits.complete_habit(scope, habit, %{completed_on: date})
+
+  defp revert({:archived, habit}, scope), do: Habits.restore_habit(scope, habit)
 
   defp load_habits(socket) do
     scope = socket.assigns.current_scope

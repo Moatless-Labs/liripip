@@ -72,6 +72,13 @@ defmodule LiripipWeb.HabitLive.Components do
             <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
             <button
               type="button"
+              class="cursor-pointer underline"
+              phx-click={JS.push("archive", value: %{id: @habit.id})}
+            >
+              Archive
+            </button>
+            <button
+              type="button"
               class="cursor-pointer text-error underline"
               phx-click={JS.push("delete", value: %{id: @habit.id})}
               data-confirm={Format.confirm_delete(@habit)}

@@ -348,6 +348,36 @@ defmodule LiripipWeb.HabitLiveTest do
       assert has_element?(lv, "#no-habits")
     end
 
+    test "archiving removes the tile and can be undone", %{lv: lv, habit: habit} do
+      lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
+      refute has_element?(lv, ".tile")
+      assert has_element?(lv, "#undo", "Archived: Call mom")
+
+      lv |> element("#undo button") |> render_click()
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+      refute has_element?(lv, "#archived-link")
+    end
+
+    test "archiving a habit that is gone says so", %{lv: lv, scope: scope, habit: habit} do
+      {:ok, _} = Habits.delete_habit(scope, habit)
+      assert render_click(lv, "archive", %{"id" => habit.id}) =~ "This habit no longer exists."
+    end
+
+    test "a page that is behind can't mark an archived habit as done", context do
+      %{lv: lv, scope: scope, habit: habit} = context
+      habits = :sys.get_state(lv.pid).socket.assigns.habits
+      {:ok, _} = Habits.archive_habit(scope, habit)
+      render(lv)
+
+      # As if the update hadn't arrived yet
+      :sys.replace_state(lv.pid, fn state ->
+        update_in(state.socket, &Phoenix.Component.assign(&1, habits: habits))
+      end)
+
+      assert render_click(lv, "complete", %{"id" => habit.id}) =~ "This habit no longer exists."
+      refute has_element?(lv, "#undo")
+    end
+
     test "other people's habits can't be reached", %{conn: conn, lv: lv} do
       theirs = habit_fixture(user_scope_fixture())
 
