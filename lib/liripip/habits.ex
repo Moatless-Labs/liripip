@@ -10,7 +10,17 @@ defmodule Liripip.Habits do
   import Ecto.Query, warn: false
 
   alias Liripip.Accounts.{Scope, User}
-  alias Liripip.Habits.{ArchivePeriod, Completion, Group, Habit, PastInterval, Urgency}
+
+  alias Liripip.Habits.{
+    ArchivePeriod,
+    Completion,
+    Group,
+    Habit,
+    PastInterval,
+    Statistics,
+    Urgency
+  }
+
   alias Liripip.Repo
 
   @doc """
@@ -395,6 +405,101 @@ defmodule Liripip.Habits do
 
   defp only_completion?(%Completion{habit_id: habit_id}),
     do: Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit_id), :count) == 1
+
+  @doc """
+  Works out how a habit is really going. Archived habits have statistics too.
+
+  Returns the habit, its gaps with the latest first, their summary, and the day
+  of the first completion. See `Liripip.Habits.Statistics` for what they mean.
+  Returns `nil` if the habit does not exist or belongs to someone else.
+  """
+  def get_statistics(%Scope{} = scope, id, today) do
+    if habit = scope |> habits_query() |> Repo.get(id) do
+      [{gaps, _periods, days}] = load_gaps([habit])
+
+      %{
+        habit: put_urgency(habit, today),
+        gaps: Enum.reverse(gaps),
+        summary: Statistics.summarize(gaps),
+        first_completed_on: Enum.min(days, Date)
+      }
+    end
+  end
+
+  # For each habit its gaps, archive periods and days of completion
+  defp load_gaps(habits) do
+    ids = Enum.map(habits, & &1.id)
+
+    by_habit = fn schema ->
+      from(r in schema, where: r.habit_id in ^ids) |> Repo.all() |> Enum.group_by(& &1.habit_id)
+    end
+
+    completions = by_habit.(Completion)
+    intervals = by_habit.(PastInterval)
+    periods = by_habit.(ArchivePeriod)
+
+    for habit <- habits do
+      days = Enum.map(Map.get(completions, habit.id, []), & &1.completed_on)
+      periods = Map.get(periods, habit.id, [])
+      gaps = Statistics.gaps(habit, days, Map.get(intervals, habit.id, []), periods)
+      {gaps, periods, days}
+    end
+  end
+
+  @months_in_overview 12
+
+  @doc """
+  Counts all completions in each of the last twelve months, oldest first, as
+  `{first_day_of_month, count}`. Includes archived habits.
+  """
+  def count_completions_by_month(%Scope{} = scope, today) do
+    this_month = Date.beginning_of_month(today)
+    months = for n <- (@months_in_overview - 1)..0//-1, do: Date.shift(this_month, month: -n)
+
+    counts =
+      from(c in Completion,
+        join: h in assoc(c, :habit),
+        where: h.user_id == ^scope.user.id and c.completed_on >= ^hd(months),
+        group_by: selected_as(:month),
+        select:
+          {selected_as(type(fragment("date_trunc('month', ?)", c.completed_on), :date), :month),
+           count()}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    for month <- months, do: {month, Map.get(counts, month, 0)}
+  end
+
+  @neglected_limit 5
+  @neglected_min_gaps 3
+
+  @doc """
+  Lists up to five active habits that run late most often, the worst first.
+
+  Returns `%{habit, late, total}`, where `total` counts gaps. The time since the
+  last completion counts as a late gap once the habit is overdue. A habit needs
+  three gaps, so that a single slip doesn't put it at the top.
+  """
+  def list_neglected_habits(%Scope{} = scope, today) do
+    habits = list_habits(scope, today)
+
+    habits
+    |> Enum.zip_with(load_gaps(habits), fn habit, {gaps, periods, _days} ->
+      %{on_time: on_time, total: total} = Statistics.summarize(gaps)
+      overdue = if overdue?(habit, periods, today), do: 1, else: 0
+      %{habit: habit, late: total - on_time + overdue, total: total + overdue}
+    end)
+    |> Enum.filter(&(&1.late > 0 and &1.total >= @neglected_min_gaps))
+    # Equal ones stay in the order of urgency
+    |> Enum.sort_by(&{&1.late / &1.total, &1.late}, :desc)
+    |> Enum.take(@neglected_limit)
+  end
+
+  defp overdue?(habit, periods, today) do
+    habit.urgency.days_left < 0 and
+      not Statistics.archived_between?(periods, habit.last_completed_on, today)
+  end
 
   @doc """
   Lists the user's groups in the order they chose, with their numbers of habits.

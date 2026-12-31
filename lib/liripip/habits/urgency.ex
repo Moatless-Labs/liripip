@@ -30,9 +30,13 @@ defmodule Liripip.Habits.Urgency do
     }
   end
 
-  # Months and years follow the calendar: three months from January 15 is
-  # April 15, and one month from January 31 is the last day of February.
-  defp due_on(%Habit{interval_unit: unit, interval_count: count}, last) do
+  @doc """
+  The day that comes one interval after `last`.
+
+  Months and years follow the calendar: three months from January 15 is April
+  15, and one month from January 31 is the last day of February.
+  """
+  def due_on(%{interval_unit: unit, interval_count: count}, last) do
     Date.shift(last, [{unit, count}])
   end
 end
