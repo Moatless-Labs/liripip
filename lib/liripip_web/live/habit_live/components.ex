@@ -69,6 +69,7 @@ defmodule LiripipWeb.HabitLive.Components do
           </.form>
           <.history history={@history} />
           <div class="mt-2 flex gap-5">
+            <.link navigate={~p"/habits/#{@habit}/statistics"} class="underline">Statistics</.link>
             <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
             <button
               type="button"

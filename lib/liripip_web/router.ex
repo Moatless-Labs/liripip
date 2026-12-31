@@ -50,6 +50,7 @@ defmodule LiripipWeb.Router do
       live "/habits/new", HabitLive.Index, :new
       live "/habits/archived", HabitLive.Archived, :index
       live "/habits/:id/edit", HabitLive.Index, :edit
+      live "/habits/:id/statistics", HabitLive.Statistics, :show
       live "/groups", HabitLive.Groups, :index
 
       live "/users/settings", UserLive.Settings, :edit
