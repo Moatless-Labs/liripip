@@ -187,4 +187,38 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, "#undo")
     end
   end
+
+  describe "recording another day" do
+    setup %{conn: conn, scope: scope} do
+      habit = habit_fixture(scope, name: "Call mom", days_ago: 6)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      %{lv: lv, habit: habit, today: Liripip.Habits.today(scope)}
+    end
+
+    defp record(lv, date) do
+      lv |> form("#completion-form", completion: %{completed_on: date}) |> render_submit()
+    end
+
+    test "counts from that day", %{lv: lv, habit: habit, today: today} do
+      record(lv, Date.add(today, -2))
+      assert has_element?(lv, "#tile-#{habit.id}", "8 days left")
+      refute has_element?(lv, ".is-pinned")
+
+      lv |> element("#undo button") |> render_click()
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+    end
+
+    test "explains why an older day changes nothing", %{lv: lv, habit: habit, today: today} do
+      record(lv, Date.add(today, -9))
+      assert has_element?(lv, "#tile-#{habit.id}", "4 days left")
+      assert has_element?(lv, "#undo", "Call mom was last done later")
+    end
+
+    test "keeps the details open to explain mistakes", %{lv: lv, today: today} do
+      assert record(lv, Date.add(today, 1)) =~ "in the future"
+      assert record(lv, Date.add(today, -6)) =~ "is already recorded"
+      assert has_element?(lv, ".is-pinned")
+    end
+  end
 end

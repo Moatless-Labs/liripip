@@ -14,6 +14,8 @@ defmodule LiripipWeb.HabitLive.Components do
   """
   attr :habit, Liripip.Habits.Habit, required: true
   attr :pinned, :boolean, required: true
+  attr :completion_form, :any, required: true, doc: "the form for another day, when pinned"
+  attr :today, Date, required: true
 
   def tile_slot(assigns) do
     ~H"""
@@ -48,6 +50,22 @@ defmodule LiripipWeb.HabitLive.Components do
           <.button phx-click={JS.push("complete", value: %{id: @habit.id})} variant="primary">
             Done today
           </.button>
+          <.form
+            for={@completion_form}
+            id="completion-form"
+            phx-submit="backdate"
+            class="mt-3 grid grid-cols-[1fr_auto] items-start gap-x-2"
+          >
+            <label for="completed-on" class="col-span-2">Or done on another day</label>
+            <.input
+              field={@completion_form[:completed_on]}
+              id="completed-on"
+              type="date"
+              max={@today}
+              required
+            />
+            <.button class="btn mt-1">Record</.button>
+          </.form>
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".TileSlot">

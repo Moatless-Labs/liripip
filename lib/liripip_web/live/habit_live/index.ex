@@ -4,6 +4,7 @@ defmodule LiripipWeb.HabitLive.Index do
   import LiripipWeb.HabitLive.Components
 
   alias Liripip.Habits
+  alias LiripipWeb.HabitLive.Format
 
   # How often to check whether a new day has started where the user is
   @day_check_ms :timer.minutes(1)
@@ -33,6 +34,8 @@ defmodule LiripipWeb.HabitLive.Index do
           :key={habit.id}
           habit={habit}
           pinned={habit.id == @pinned_id}
+          completion_form={habit.id == @pinned_id && @completion_form}
+          today={@today}
         />
       </ul>
 
@@ -62,7 +65,10 @@ defmodule LiripipWeb.HabitLive.Index do
       :timer.send_interval(@day_check_ms, :check_day)
     end
 
-    {:ok, socket |> assign(page_title: "Your habits", pinned_id: nil, undo: nil) |> load_habits()}
+    {:ok,
+     socket
+     |> assign(page_title: "Your habits", pinned_id: nil, completion_form: nil, undo: nil)
+     |> load_habits()}
   end
 
   @impl true
@@ -81,7 +87,14 @@ defmodule LiripipWeb.HabitLive.Index do
 
   @impl true
   def handle_event("pin", %{"id" => id}, socket) do
-    {:noreply, assign(socket, pinned_id: id)}
+    # The second half of a double click, or a click on a tile that is open
+    # already, must not empty the form
+    if socket.assigns.pinned_id == id do
+      {:noreply, socket}
+    else
+      changeset = Habits.change_completion(socket.assigns.current_scope)
+      {:noreply, assign(socket, pinned_id: id, completion_form: to_form(changeset))}
+    end
   end
 
   # Names the habit because clicking from one tile to another sends both an
@@ -96,6 +109,12 @@ defmodule LiripipWeb.HabitLive.Index do
     # Not found when it was deleted in another tab a moment ago
     if habit = Enum.find(socket.assigns.habits, &(&1.id == id)),
       do: {:noreply, complete(socket, habit)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("backdate", %{"completion" => params}, socket) do
+    if habit = Enum.find(socket.assigns.habits, &(&1.id == socket.assigns.pinned_id)),
+      do: {:noreply, backdate(socket, habit, params)},
       else: {:noreply, socket}
   end
 
@@ -149,6 +168,28 @@ defmodule LiripipWeb.HabitLive.Index do
         |> assign(pinned_id: nil)
         |> put_flash(:info, "Today is already recorded for #{habit.name}.")
     end
+  end
+
+  defp backdate(socket, habit, params) do
+    case Habits.complete_habit(socket.assigns.current_scope, habit, params) do
+      {:ok, completion} ->
+        socket
+        |> clear_flash()
+        |> assign(pinned_id: nil)
+        |> offer_undo(completion, backdated_message(habit, completion.completed_on))
+
+      {:error, changeset} ->
+        assign(socket, completion_form: to_form(changeset))
+    end
+  end
+
+  # Without this explanation, a tile that doesn't change would look broken
+  defp backdated_message(habit, date) do
+    if Date.before?(date, habit.last_completed_on),
+      do:
+        "Added #{Format.date(date)}. #{habit.name} was last done later, " <>
+          "on #{Format.date(habit.last_completed_on)}.",
+      else: "Done on #{Format.date(date)}: #{habit.name}"
   end
 
   defp offer_undo(socket, completion, message) do

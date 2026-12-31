@@ -134,6 +134,13 @@ defmodule Liripip.Habits do
   end
 
   @doc """
+  A changeset for the form that records another day.
+  """
+  def change_completion(%Scope{} = scope, attrs \\ %{}) do
+    Completion.changeset(%Completion{}, attrs, today(scope))
+  end
+
+  @doc """
   Removes a completion that was recorded by mistake.
 
   The only completion of a habit can't be removed, since the due date would
