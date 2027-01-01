@@ -5,7 +5,7 @@ defmodule LiripipWeb.API.HabitParams do
 
   alias Liripip.Habits
 
-  @fields ~w(name description icon interval_count interval_unit group_id)
+  @fields ~w(name description icon interval_count interval_unit due_on group_id)
   @max_id 2 ** 63 - 1
 
   @doc """
@@ -14,10 +14,14 @@ defmodule LiripipWeb.API.HabitParams do
   def habit(params), do: Map.take(params, @fields)
 
   @doc """
-  The fields for a new habit, which may say when it was last done.
+  The fields for a new habit, which has a type and may say when it was last done.
   """
   def new_habit(params),
-    do: params |> habit() |> rename(params, "last_done_on", "last_completed_on")
+    do:
+      params
+      |> habit()
+      |> rename(params, "type", "kind")
+      |> rename(params, "last_done_on", "last_completed_on")
 
   @doc """
   The day of a completion, or `nil` for today.
@@ -33,7 +37,7 @@ defmodule LiripipWeb.API.HabitParams do
   end
 
   @doc """
-  Finds a habit of the user, archived or not.
+  Finds a habit of the user, also if it is archived or finished.
   """
   def fetch(scope, id) do
     with {:ok, id} <- id(id),

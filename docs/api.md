@@ -93,6 +93,7 @@ wait.
     "name": "Clean the oven",
     "description": "https://example.com/manual",
     "icon": "microwave",
+    "type": "interval",
     "interval_count": 3,
     "interval_unit": "month",
     "group_id": null,
@@ -110,16 +111,23 @@ wait.
 | --- | --- |
 | `description` | Plain text of up to 2,000 characters, which can have several lines, or `null`. The website turns `http://` and `https://` addresses in it into links |
 | `icon` | The name of an [icon](#icons), or `null` |
-| `interval_unit` | `day`, `week`, `month` or `year` |
+| `type` | `interval` if it repeats after it is done, or `once` if it is due on one day. It can't be changed. Later versions can add others |
+| `interval_count` | A number, or `null` unless the type is `interval` |
+| `interval_unit` | `day`, `week`, `month` or `year`, or `null` unless the type is `interval` |
 | `group_id` | One of the [groups](#list-groups), or `null` |
 | `archived_at` | When it was archived, in UTC, or `null` |
+| `last_done_on` | The latest day it was done. `null` if the type is `once` and it isn't done yet |
+| `due_on` | The day it is due. It can only be changed if the type is `once` |
 | `days_left` | Days until it is due. Negative when it is late |
-| `progress` | `0` when just done, `1` when due, and more when late |
+| `progress` | `0` when just done, `1` when due, and more when late. With the type `once` it starts at `0` on the day it was added, and is `0` once it is done |
 | `color` | The color of its tile on the website |
 
 Days follow the timezone in the person's settings on the website, which may
 differ from that of the device. The last three fields change at midnight there,
 so load habits again on a new day.
+
+Show a habit of a type you don't know by its name, due date and color, which all
+types have.
 
 ### Icons
 
@@ -142,6 +150,10 @@ divided by group.
 
 `GET /api/v1/habits?archived=true` lists archived ones instead, the latest first.
 
+Habits of the type `once` leave the list when they are done.
+`GET /api/v1/habits?done=true` lists those, the latest first. Archived ones are
+only in the list of archived habits.
+
 ### Create a habit
 
 `POST /api/v1/habits`
@@ -153,14 +165,24 @@ divided by group.
 `last_done_on` is optional and is today without it. `description`, `icon`
 and `group_id` are optional too. Answers `201` with the habit.
 
+Something to do once has the type `once` and a `due_on`, which can't be in the
+past. It has no interval and no `last_done_on`:
+
+```json
+{"type": "once", "name": "Renew the passport", "due_on": "2027-04-01"}
+```
+
+Without a `type` it is `interval`.
+
 Unlike other requests, repeating this one creates a second habit. If no answer
 arrives, list the habits before trying again.
 
 ### Change a habit
 
 `PATCH /api/v1/habits/42` changes the fields that are sent: `name`,
-`description`, `icon`, `interval_count`, `interval_unit` or `group_id`. Others
-are ignored. Answers with the habit.
+`description`, `icon`, `interval_count`, `interval_unit`, `due_on` or `group_id`.
+Others are ignored, and so are those that don't belong to its type. Answers with
+the habit.
 
 ### Delete a habit
 
@@ -197,12 +219,15 @@ the answer is `200`. Only offer to undo it after a `201`.
 Without `done_on` it is done today. Send the day if you may repeat the request,
 because "today" is another day after midnight.
 
+Something to do once can't be done on a second day, which is a `409`.
+
 ## Undo
 
 `DELETE /api/v1/habits/42/completions/2026-12-30` answers `200` with the habit.
 This is safe to repeat as well, and does nothing if that day isn't recorded.
 
-A habit always keeps at least one completion. Removing the only one is a `409`.
+A habit that repeats always keeps at least one completion. Removing the only one
+is a `409`. Something to do once is due again after this.
 
 ## List groups
 
@@ -220,7 +245,7 @@ without habits.
 | `400` | The request can't be read, for example because it isn't valid JSON |
 | `401` | The token is missing or doesn't work anymore, or the login is wrong |
 | `404` | It doesn't exist, or belongs to someone else |
-| `409` | The habit is archived, or it is its only completion |
+| `409` | The habit is archived, it is its only completion, or something to do once is already done |
 | `422` | Some fields are wrong |
 | `429` | Too many logins |
 
