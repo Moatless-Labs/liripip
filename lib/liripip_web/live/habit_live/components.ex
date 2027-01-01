@@ -69,10 +69,14 @@ defmodule LiripipWeb.HabitLive.Components do
             />
             <.button class="btn mt-1">Record</.button>
           </.form>
-          <.history :if={@habit.kind != :once} history={@history} />
+          <.history
+            :if={@habit.kind != :once}
+            history={@history}
+            keep_one?={@habit.kind == :interval}
+          />
           <div class="mt-2 flex gap-5">
             <.link
-              :if={@habit.kind != :once}
+              :if={Format.statistics?(@habit)}
               navigate={~p"/habits/#{@habit}/statistics"}
               class="underline"
             >
@@ -150,8 +154,12 @@ defmodule LiripipWeb.HabitLive.Components do
   end
 
   attr :history, :map, required: true
+  attr :keep_one?, :boolean, required: true, doc: "whether the last one can't be removed"
 
   defp history(assigns) do
+    only_one? = match?(%{completions: [_]}, assigns.history)
+    assigns = assign(assigns, locked?: assigns.keep_one? and only_one?)
+
     ~H"""
     <div class="mt-3">
       <button
@@ -169,7 +177,7 @@ defmodule LiripipWeb.HabitLive.Components do
           <li :for={completion <- @history.completions} id={"completion-#{completion.id}"}>
             <span>{Format.date(completion.completed_on)}</span>
             <button
-              :if={!match?([_], @history.completions)}
+              :if={!@locked?}
               type="button"
               class="cursor-pointer underline"
               aria-label={"Remove #{Format.date(completion.completed_on)}"}
@@ -191,7 +199,8 @@ defmodule LiripipWeb.HabitLive.Components do
         >
           Show older
         </button>
-        <p :if={match?([_], @history.completions)} id="only-completion">
+        <p :if={@history.completions == []} id="no-completions">Not done yet.</p>
+        <p :if={@locked?} id="only-completion">
           A habit needs at least one completion. Add the right date first, then remove this one.
         </p>
       </div>
@@ -212,7 +221,7 @@ defmodule LiripipWeb.HabitLive.Components do
       <dt>Last done</dt>
       <dd>{Format.last_done(@habit)}</dd>
       <dt>Due</dt>
-      <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
+      <dd>{Format.due(@habit.urgency)}</dd>
     </dl>
     """
   end
@@ -291,27 +300,30 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :today, Date, required: true
 
   def habit_fields(assigns) do
-    assigns = assign(assigns, once?: once?(assigns.form))
+    assigns = assign(assigns, kind: kind(assigns.form))
 
     ~H"""
     <.input
       field={@form[:name]}
-      label={if(@once?, do: "What do you need to do?", else: "What do you want to keep up with?")}
-      placeholder={if(@once?, do: "Renew the passport", else: "Call mom")}
+      label={
+        if(@kind == "once", do: "What do you need to do?", else: "What do you want to keep up with?")
+      }
+      placeholder={if(@kind == "once", do: "Renew the passport", else: "Call mom")}
       autocomplete="off"
       maxlength="100"
       required
       phx-mounted={JS.focus()}
     />
     <.input
-      :if={@once?}
+      :if={@kind == "once"}
       field={@form[:due_on]}
       type="date"
       label="When is it due?"
       min={@form.data.added_on || @today}
       required
     />
-    <fieldset :if={!@once?}>
+    <.schedule_fields :if={@kind == "schedule"} form={@form} />
+    <fieldset :if={@kind == "interval"}>
       <legend class="label">How often, at least?</legend>
       <div class="grid grid-cols-[6rem_1fr] gap-2">
         <.input
@@ -358,22 +370,98 @@ defmodule LiripipWeb.HabitLive.Components do
     """
   end
 
-  @doc """
-  Whether the form is for something to do once.
-  """
-  def once?(form), do: to_string(form[:kind].value) == "once"
+  attr :form, Phoenix.HTML.Form, required: true
+
+  # Starts without a choice, because a wrong day is easy to miss
+  defp schedule_fields(assigns) do
+    assigns = assign(assigns, schedule: to_string(assigns.form[:schedule].value))
+
+    ~H"""
+    <fieldset id="schedule">
+      <legend class="label">How often?</legend>
+      <.input
+        field={@form[:schedule]}
+        type="select"
+        options={[
+          {"Every week", "weekly"},
+          {"Every month, on a day", "monthly"},
+          {"Every month, on a weekday", "monthly_weekday"},
+          {"Every year", "yearly"}
+        ]}
+        aria-label="Schedule"
+      />
+      <div class="grid grid-cols-2 gap-2">
+        <.input
+          :if={@schedule == "monthly_weekday"}
+          field={@form[:on_week]}
+          type="select"
+          prompt="Which one?"
+          options={Format.weeks()}
+          aria-label="Which one in the month"
+          required
+        />
+        <.input
+          :if={@schedule in ["weekly", "monthly_weekday"]}
+          field={@form[:on_weekday]}
+          type="select"
+          prompt="Which weekday?"
+          options={Format.weekdays()}
+          aria-label="Weekday"
+          required
+        />
+        <.input
+          :if={@schedule == "yearly"}
+          field={@form[:on_month]}
+          type="select"
+          prompt="Which month?"
+          options={Format.months()}
+          aria-label="Month"
+          required
+        />
+        <.input
+          :if={@schedule in ["monthly", "yearly"]}
+          field={@form[:on_day]}
+          type="select"
+          prompt="Which day?"
+          options={days(@schedule)}
+          aria-label="Day"
+          required
+        />
+      </div>
+      <p
+        :if={@schedule == "monthly" and to_string(@form[:on_day].value) in ["29", "30"]}
+        id="short-months"
+        class="mb-3"
+      >
+        In shorter months it is due on the last day.
+      </p>
+    </fieldset>
+    """
+  end
+
+  defp days("yearly"), do: Enum.map(1..31, &{&1, &1})
+
+  defp days("monthly"),
+    do: Enum.map(1..30, &{Format.ordinal(&1), &1}) ++ [{"Last day (31st)", 31}]
 
   @doc """
-  The choice between the kinds of habits, for a new one.
+  The kind of habit that the form is for, as text.
+  """
+  def kind(form), do: to_string(form[:kind].value)
+
+  @doc """
+  The choice between kinds of habits. Something to do once stays that, and nothing
+  else can become it.
   """
   attr :field, Phoenix.HTML.FormField, required: true
+  attr :new?, :boolean, required: true
 
   def kind_field(assigns) do
     ~H"""
     <fieldset id="kind" class="mb-3 flex flex-wrap gap-x-6 gap-y-2">
       <legend class="label mb-1">Does it repeat?</legend>
       <label
-        :for={{kind, text} <- [interval: "Repeats after I do it", once: "Once, by a date"]}
+        :for={{kind, text} <- kinds(@new?)}
         class="flex cursor-pointer items-center gap-2"
       >
         <input
@@ -389,6 +477,9 @@ defmodule LiripipWeb.HabitLive.Components do
     </fieldset>
     """
   end
+
+  defp kinds(true), do: kinds(false) ++ [once: "Once, by a date"]
+  defp kinds(false), do: [interval: "Repeats after I do it", schedule: "On a schedule"]
 
   attr :field, Phoenix.HTML.FormField, required: true
   attr :icons, :map, required: true

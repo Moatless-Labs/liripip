@@ -7,15 +7,65 @@ defmodule LiripipWeb.HabitLive.Format do
   def time_left(%{days_left: days}) when days > 0, do: "#{count(days, "day")} left"
   def time_left(%{days_left: days}), do: "#{count(-days, "day")} overdue"
 
+  def due(%{dates_missed: missed} = urgency) when missed > 1,
+    do: "#{date(urgency.due_on)} (#{time_left(urgency)}, #{missed} dates missed)"
+
+  def due(urgency), do: "#{date(urgency.due_on)} (#{time_left(urgency)})"
+
+  @weekdays ~w(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
+  @months ~w(January February March April May June July August September October November December)
+  @weeks ~w(first second third fourth last)
+
+  def weekdays, do: Enum.with_index(@weekdays, 1)
+  def months, do: Enum.with_index(@months, 1)
+  def weeks, do: Enum.with_index(@weeks, 1)
+
   def interval(%{kind: :once}), do: "Once"
+
+  def interval(%{kind: :schedule} = habit) do
+    weekday = habit.on_weekday && Enum.at(@weekdays, habit.on_weekday - 1)
+
+    case habit.schedule do
+      :weekly -> "Every #{weekday}"
+      :monthly when habit.on_day == 31 -> "Every month on the last day"
+      :monthly -> "Every month on the #{ordinal(habit.on_day)}"
+      :monthly_weekday -> "Every month on the #{Enum.at(@weeks, habit.on_week - 1)} #{weekday}"
+      :yearly -> "Every #{Enum.at(@months, habit.on_month - 1)} #{habit.on_day}"
+    end
+  end
+
   def interval(%{interval_count: 1, interval_unit: unit}), do: "Every #{unit}"
   def interval(%{interval_count: n, interval_unit: unit}), do: "Every #{count(n, "#{unit}")}"
+
+  def ordinal(n) when n in 11..13, do: "#{n}th"
+
+  def ordinal(n) do
+    case rem(n, 10) do
+      1 -> "#{n}st"
+      2 -> "#{n}nd"
+      3 -> "#{n}rd"
+      _ -> "#{n}th"
+    end
+  end
 
   def days(count), do: count(count, "day")
   def times(count), do: count(count, "time")
 
   @days_in %{day: 1, week: 7, month: 30.4375, year: 365.25}
   @smaller %{year: :month, month: :week, week: :day}
+
+  @doc """
+  Whether there are statistics to link to.
+  """
+  def statistics?(habit), do: habit.kind != :once and habit.last_completed_on != nil
+
+  @doc """
+  The unit to compare the averages of a habit with.
+  """
+  def unit(%{kind: :schedule, schedule: :weekly}), do: :week
+  def unit(%{kind: :schedule, schedule: :yearly}), do: :year
+  def unit(%{kind: :schedule}), do: :month
+  def unit(habit), do: habit.interval_unit
 
   @doc """
   An average number of days in the unit of the habit, to compare it with what
@@ -50,6 +100,8 @@ defmodule LiripipWeb.HabitLive.Format do
     do: "Once, due #{date(habit.due_on)}"
 
   def summary(%{kind: :once} = habit), do: "Once, done #{date(habit.last_completed_on)}"
+
+  def summary(%{last_completed_on: nil} = habit), do: "#{interval(habit)}, not done yet"
   def summary(habit), do: "#{interval(habit)}, last done #{date(habit.last_completed_on)}"
 
   def confirm_delete(%{kind: :once} = item),

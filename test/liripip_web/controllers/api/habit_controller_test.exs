@@ -49,6 +49,11 @@ defmodule LiripipWeb.API.HabitControllerTest do
              "type" => "interval",
              "interval_count" => 10,
              "interval_unit" => "day",
+             "schedule" => nil,
+             "on_weekday" => nil,
+             "on_day" => nil,
+             "on_week" => nil,
+             "on_month" => nil,
              "group_id" => group.id,
              "archived_at" => nil,
              "last_done_on" => today |> Date.add(-15) |> Date.to_iso8601(),
@@ -229,7 +234,8 @@ defmodule LiripipWeb.API.HabitControllerTest do
 
     # Sending back what isn't changed, or doesn't belong to it, does nothing
     later = today |> Date.add(20) |> Date.to_iso8601()
-    changes = %{habit | "due_on" => later, "type" => "interval", "interval_count" => 3}
+    assert conn |> patch(~p"/api/v1/habits/#{id}", %{type: "interval"}) |> errors(422)
+    changes = %{habit | "due_on" => later, "interval_count" => 3}
     changed = conn |> patch(~p"/api/v1/habits/#{id}", changes) |> data()
     assert %{"due_on" => ^later, "type" => "once", "interval_count" => nil} = changed
 
@@ -244,5 +250,32 @@ defmodule LiripipWeb.API.HabitControllerTest do
     assert data(undo)["last_done_on"] == nil
     assert conn |> get(~p"/api/v1/habits") |> names() == ["Renew"]
     assert conn |> get(~p"/api/v1/habits?done=true") |> names() == []
+  end
+
+  test "habits can follow a schedule", %{conn: conn, scope: scope} do
+    create = &post(conn, ~p"/api/v1/habits", Map.merge(%{type: "schedule", name: "Rent"}, &1))
+    assert errors(create.(%{schedule: "weekly"}), 422) == %{"on_weekday" => ["can't be blank"]}
+
+    assert %{"id" => id, "type" => "schedule", "last_done_on" => nil, "due_on" => due_on} =
+             habit = data(create.(%{schedule: "monthly", on_day: 31}), 201)
+
+    assert %{"schedule" => "monthly", "on_day" => 31, "on_weekday" => nil} = habit
+    today = Habits.today(scope)
+    assert due_on == today |> Date.end_of_month() |> Date.to_iso8601()
+
+    change = &(conn |> patch(~p"/api/v1/habits/#{id}", &1) |> data())
+    assert change.(habit) == habit
+    assert %{"on_weekday" => 2, "on_day" => nil} = change.(%{schedule: "weekly", on_weekday: 2})
+
+    yesterday = today |> Date.add(-1) |> Date.to_iso8601()
+    interval = %{type: "interval", interval_count: 3, interval_unit: "day"}
+
+    assert %{
+             "type" => "interval",
+             "last_done_on" => ^yesterday,
+             "schedule" => nil,
+             "days_left" => 2
+           } =
+             change.(Map.put(interval, :last_done_on, yesterday))
   end
 end

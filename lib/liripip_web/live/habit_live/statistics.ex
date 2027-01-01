@@ -35,7 +35,7 @@ defmodule LiripipWeb.HabitLive.Statistics do
         <div>
           <dt>{Format.interval(@habit)}. You do it about</dt>
           <dd id="average" class="text-2xl font-bold">
-            {Format.average(@summary.average_days, @habit.interval_unit)}
+            {Format.average(@summary.average_days, Format.unit(@habit))}
           </dd>
         </div>
         <div>
@@ -99,9 +99,9 @@ defmodule LiripipWeb.HabitLive.Statistics do
       </section>
 
       <p :if={@gaps != []} id="explanation" class="text-base">
-        Each completion is compared with the interval that was set on that day. Gaps that include
+        Each completion is compared with the interval or schedule that was set on that day. Gaps that include
         time in the archive don't count. Neither is known from before Liripip had statistics, so older
-        completions are compared with the oldest interval it knows.
+        completions are compared with the oldest one it knows.
       </p>
 
       <p class="flex gap-5">

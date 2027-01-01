@@ -3,12 +3,17 @@ defmodule Liripip.Habits.Habit do
   Something to keep up with. Its `kind` says when it is due:
 
     * `:interval` - an interval after the last time it was done
+    * `:schedule` - on dates that follow the calendar, see `Liripip.Habits.Schedule`
     * `:once` - on a day that was chosen. It is finished once it has a completion
   """
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Liripip.Habits.{Completion, Icon}
+  alias Liripip.Habits.{Completion, Icon, Schedule}
+
+  @interval_fields [:interval_count, :interval_unit]
+  @schedule_fields [:schedule, :on_weekday, :on_day, :on_week, :on_month]
+  @timing_fields [:kind, :scheduled_on] ++ @interval_fields ++ @schedule_fields
 
   schema "habits" do
     field :name, :string
@@ -16,10 +21,18 @@ defmodule Liripip.Habits.Habit do
     field :description, :string
     # A name that `Liripip.Habits.Icon` knows, or did when it was chosen
     field :icon, :string
-    field :kind, Ecto.Enum, values: [:interval, :once], default: :interval
+    field :kind, Ecto.Enum, values: [:interval, :schedule, :once], default: :interval
     # Only for `:interval`
     field :interval_count, :integer
     field :interval_unit, Ecto.Enum, values: [:day, :week, :month, :year]
+    # Only for `:schedule`, which uses some of the others
+    field :schedule, Ecto.Enum, values: [:weekly, :monthly, :monthly_weekday, :yearly]
+    field :on_weekday, :integer
+    field :on_day, :integer
+    field :on_week, :integer
+    field :on_month, :integer
+    # When the schedule was chosen. Dates before that aren't due.
+    field :scheduled_on, :date
     # Only for `:once`. Its color counts from the day it was added.
     field :due_on, :date
     field :added_on, :date
@@ -39,9 +52,15 @@ defmodule Liripip.Habits.Habit do
     timestamps(type: :utc_datetime)
   end
 
+  @doc """
+  The fields that say when a habit that repeats is due.
+  """
+  def timing_fields, do: @timing_fields
+
   @doc false
   def changeset(habit, attrs) do
     habit
+    |> cast_kind(attrs)
     |> cast(attrs, [
       :name,
       :description,
@@ -66,7 +85,19 @@ defmodule Liripip.Habits.Habit do
     |> foreign_key_constraint(:group_id, message: "This group was deleted.")
   end
 
-  # Fields of the other kind are ignored
+  # What repeats can do so in another way, but something to do once stays that
+  defp cast_kind(habit, attrs) do
+    changeset = habit |> cast(attrs, [:kind]) |> validate_required([:kind])
+
+    with %{data: %{id: id, kind: old}, changes: %{kind: new}} when not is_nil(id) <- changeset,
+         true <- :once in [old, new] do
+      changeset |> delete_change(:kind) |> add_error(:kind, "can't be changed to or from once")
+    else
+      _ -> changeset
+    end
+  end
+
+  # Fields of other kinds are ignored, and emptied when the kind changes
   defp cast_due(changeset, attrs) do
     case get_field(changeset, :kind) do
       :once ->
@@ -75,12 +106,58 @@ defmodule Liripip.Habits.Habit do
         |> validate_required([:due_on])
         |> validate_due_on()
 
+      :schedule ->
+        changeset
+        |> empty(@interval_fields)
+        |> cast(attrs, [:schedule])
+        |> validate_required([:schedule])
+        |> cast_schedule(attrs)
+
       _ ->
         changeset
-        |> cast(attrs, [:interval_count, :interval_unit])
-        |> validate_required([:interval_count, :interval_unit])
+        |> empty([:scheduled_on | @schedule_fields])
+        |> cast(attrs, @interval_fields)
+        |> validate_required(@interval_fields)
         |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
     end
+  end
+
+  defp cast_schedule(changeset, attrs) do
+    fields = changeset |> get_field(:schedule) |> Schedule.fields()
+
+    changeset
+    |> empty(@schedule_fields -- [:schedule | fields])
+    |> cast(attrs, fields)
+    |> validate_required(fields)
+    |> validate_inclusion(:on_weekday, 1..7)
+    |> validate_inclusion(:on_day, 1..31)
+    |> validate_inclusion(:on_week, 1..5)
+    |> validate_inclusion(:on_month, 1..12)
+    |> validate_day_exists()
+  end
+
+  # February 29 does, and is the 28th in other years
+  defp validate_day_exists(%{valid?: true} = changeset) do
+    with month when is_integer(month) <- get_field(changeset, :on_month),
+         false <- get_field(changeset, :on_day) <= Date.days_in_month(Date.new!(2024, month, 1)) do
+      add_error(changeset, :on_day, "doesn't exist in this month")
+    else
+      _ -> changeset
+    end
+  end
+
+  defp validate_day_exists(changeset), do: changeset
+
+  defp empty(changeset, fields), do: change(changeset, Map.new(fields, &{&1, nil}))
+
+  @doc """
+  Starts a schedule on the given day if it is new or was changed.
+  """
+  def start_schedule(changeset, today) do
+    if get_field(changeset, :kind) == :schedule and
+         Enum.any?([:kind | @schedule_fields], &is_map_key(changeset.changes, &1)),
+       do: put_change(changeset, :scheduled_on, today),
+       else: changeset
   end
 
   defp validate_due_on(changeset) do
@@ -121,8 +198,8 @@ defmodule Liripip.Habits.Habit do
   defp validate_new_group_name(changeset), do: changeset
 
   @doc """
-  A changeset for a new habit, whose kind can't be changed later. If it repeats,
-  it also needs the day it was last done.
+  A changeset for a new habit. One with an interval also needs the day it was
+  last done.
   """
   def create_changeset(habit, attrs, today) do
     changeset = habit |> cast(attrs, [:kind]) |> validate_required([:kind])
@@ -131,12 +208,21 @@ defmodule Liripip.Habits.Habit do
       :once ->
         changeset |> put_change(:added_on, today) |> changeset(attrs)
 
+      :schedule ->
+        changeset(changeset, attrs)
+
       _ ->
-        changeset
-        |> changeset(attrs)
-        |> cast(attrs, [:last_completed_on])
-        |> validate_required([:last_completed_on])
-        |> Completion.validate_day(:last_completed_on, today)
+        changeset |> changeset(attrs) |> cast_last_completed_on(attrs, today)
     end
+  end
+
+  @doc """
+  Adds the day that the interval of a habit counts from.
+  """
+  def cast_last_completed_on(changeset, attrs, today) do
+    changeset
+    |> cast(attrs, [:last_completed_on])
+    |> validate_required([:last_completed_on])
+    |> Completion.validate_day(:last_completed_on, today)
   end
 end

@@ -14,7 +14,7 @@ defmodule LiripipWeb.HabitLive.Index do
   # How many more icons each "Show more" adds
   @icon_step 64
   # A starting point, so that only the name has to be filled in
-  @new_habit %{"interval_count" => "1", "interval_unit" => "month"}
+  @new_habit %{"interval_count" => "1", "interval_unit" => "month", "schedule" => "monthly"}
 
   @impl true
   def render(assigns) do
@@ -145,7 +145,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.kind_field field={@form[:kind]} />
+          <.kind_field field={@form[:kind]} new?={true} />
           <.habit_fields
             form={@form}
             groups={@groups}
@@ -154,7 +154,7 @@ defmodule LiripipWeb.HabitLive.Index do
             today={@today}
           />
           <.input
-            :if={!once?(@form)}
+            :if={kind(@form) == "interval"}
             field={@form[:last_completed_on]}
             type="date"
             label="When did you last do it?"
@@ -162,7 +162,7 @@ defmodule LiripipWeb.HabitLive.Index do
             required
           />
           <.button variant="primary" phx-disable-with="Adding...">
-            {if(once?(@form), do: "Add item", else: "Add habit")}
+            {if(kind(@form) == "once", do: "Add item", else: "Add habit")}
           </.button>
         </.form>
       </.dialog>
@@ -174,12 +174,21 @@ defmodule LiripipWeb.HabitLive.Index do
         close={~p"/"}
       >
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
+          <.kind_field :if={@habit.kind != :once} field={@form[:kind]} new?={false} />
           <.habit_fields
             form={@form}
             groups={@groups}
             new_group?={@new_group?}
             icons={@icons}
             today={@today}
+          />
+          <.input
+            :if={kind(@form) == "interval" and is_nil(@habit.last_completed_on)}
+            field={@form[:last_completed_on]}
+            type="date"
+            label="When did you last do it?"
+            max={@today}
+            required
           />
           <.button variant="primary" phx-disable-with="Saving...">Save changes</.button>
         </.form>
@@ -335,12 +344,14 @@ defmodule LiripipWeb.HabitLive.Index do
     scope = socket.assigns.current_scope
     {new_group?, params} = group_params(params)
 
+    habit = socket.assigns.habit
+    # Fields of a kind that was just chosen aren't in the form yet
+    params = habit |> starting_point() |> Map.merge(params)
+
     changeset =
-      case socket.assigns.habit do
-        # Fields of a kind that was just chosen aren't in the form yet
-        nil -> Habits.change_new_habit(scope, Map.merge(@new_habit, params))
-        habit -> Habits.change_habit(scope, habit, params)
-      end
+      if habit,
+        do: Habits.change_habit(scope, habit, params),
+        else: Habits.change_new_habit(scope, params)
 
     {:noreply,
      assign(socket, form: to_form(changeset, action: :validate), new_group?: new_group?)}
@@ -378,6 +389,9 @@ defmodule LiripipWeb.HabitLive.Index do
       {:ok, _habit} ->
         {:noreply, push_patch(socket, to: ~p"/")}
 
+      {:error, :not_found} ->
+        {:noreply, socket |> put_not_found() |> push_patch(to: ~p"/")}
+
       {:error, changeset} ->
         {:noreply, assign(socket, form: to_form(changeset), new_group?: new_group?)}
     end
@@ -399,6 +413,13 @@ defmodule LiripipWeb.HabitLive.Index do
       do: {:noreply, socket},
       else: {:noreply, load_habits(socket)}
   end
+
+  defp starting_point(nil), do: @new_habit
+
+  # Going back to the kind it had shows what was saved
+  defp starting_point(habit),
+    do:
+      Map.reject(@new_habit, fn {field, _} -> Map.get(habit, String.to_existing_atom(field)) end)
 
   # The menu of groups has an extra choice that isn't a group yet
   defp group_params(%{"group_id" => "new"} = params), do: {true, Map.delete(params, "group_id")}
