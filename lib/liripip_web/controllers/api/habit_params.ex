@@ -37,7 +37,7 @@ defmodule LiripipWeb.API.HabitParams do
   """
   def fetch(scope, id) do
     with {:ok, id} <- id(id),
-         %{} = habit <- Habits.get_active_or_archived_habit(scope, id, Habits.today(scope)) do
+         %{} = habit <- Habits.get_any_habit(scope, id, Habits.today(scope)) do
       {:ok, habit}
     else
       _ -> {:error, :not_found}
