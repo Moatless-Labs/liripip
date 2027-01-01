@@ -321,13 +321,18 @@ body {
   outline-offset: 2px;
 }
 
-/* Scrolls on its own so that the buttons below stay in view */
+/* Scrolls on its own so that the buttons below stay in view. Not in a preview:
+   the keyboard can move to anything that scrolls, which would close it. */
 .habit-description {
   max-height: 8.5rem;
   margin-top: 0.5rem;
-  overflow-y: auto;
+  overflow: clip;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.is-pinned .habit-description {
+  overflow: hidden auto;
 }
 
 /* Scrolls on its own so that a long history leaves the details in view */
