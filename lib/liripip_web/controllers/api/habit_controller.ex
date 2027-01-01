@@ -31,7 +31,7 @@ defmodule LiripipWeb.API.HabitController do
   def create(conn, params) do
     scope = conn.assigns.current_scope
 
-    with {:ok, habit} <- Habits.create_habit(scope, HabitParams.new_habit(params)),
+    with {:ok, habit} <- Habits.create_habit(scope, HabitParams.habit(params)),
          {:ok, habit} <- HabitParams.fetch(scope, habit.id) do
       conn
       |> put_status(:created)

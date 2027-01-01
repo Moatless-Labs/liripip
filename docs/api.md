@@ -98,6 +98,11 @@ wait.
     "type": "interval",
     "interval_count": 3,
     "interval_unit": "month",
+    "schedule": null,
+    "on_weekday": null,
+    "on_day": null,
+    "on_week": null,
+    "on_month": null,
     "group_id": null,
     "archived_at": null,
     "last_done_on": "2026-12-30",
@@ -113,15 +118,16 @@ wait.
 | --- | --- |
 | `description` | Plain text of up to 2,000 characters, which can have several lines, or `null`. The website turns `http://` and `https://` addresses in it into links |
 | `icon` | The name of an [icon](#icons), or `null` |
-| `type` | `interval` if it repeats after it is done, or `once` if it is due on one day. It can't be changed. Later versions can add others |
+| `type` | `interval` if it repeats after it is done, `schedule` if it follows the [calendar](#schedules), or `once` if it is due on one day. Later versions can add others |
 | `interval_count` | A number, or `null` unless the type is `interval` |
 | `interval_unit` | `day`, `week`, `month` or `year`, or `null` unless the type is `interval` |
+| `schedule`, `on_weekday`, `on_day`, `on_week`, `on_month` | See [schedules](#schedules). `null` unless the type is `schedule`, which uses some of them |
 | `group_id` | One of the [groups](#list-groups), or `null` |
 | `archived_at` | When it was archived, in UTC, or `null` |
-| `last_done_on` | The latest day it was done. `null` if the type is `once` and it isn't done yet |
+| `last_done_on` | The latest day it was done. `null` if it was never done, which can't be with the type `interval` |
 | `due_on` | The day it is due. It can only be changed if the type is `once` |
 | `days_left` | Days until it is due. Negative when it is late |
-| `progress` | `0` when just done, `1` when due, and more when late. With the type `once` it starts at `0` on the day it was added, and is `0` once it is done |
+| `progress` | `0` when just done, `1` when due, and more when late. If it was never done, it starts at `0` on the day it was added. With the type `once` it is `0` once it is done |
 | `color` | The color of its tile on the website |
 
 Days follow the timezone in the person's settings on the website, which may
@@ -130,6 +136,26 @@ so load habits again on a new day.
 
 Show a habit of a type you don't know by its name, due date and color, which all
 types have.
+
+### Schedules
+
+A habit with the type `schedule` is due on dates that don't depend on when it was
+last done:
+
+| `schedule` | Needs | For example |
+| --- | --- | --- |
+| `weekly` | `on_weekday` | Every Tuesday: `2` |
+| `monthly` | `on_day` | Every month on the last day: `31` |
+| `monthly_weekday` | `on_week` and `on_weekday` | Every month on the first Monday: `1` and `1` |
+| `yearly` | `on_month` and `on_day` | Every April 15: `4` and `15` |
+
+`on_weekday` goes from `1` for Monday to `7` for Sunday, and `on_week` from `1` to
+`5`. In months without that day or week, the last one counts. So `31` is always
+the last day, and `5` the last week with that weekday.
+
+Done early, it counts for the coming date. Done late, it counts for all dates that
+were missed, and those to come stay as they are. Until then, `due_on` is the first
+one that was missed.
 
 ### Icons
 
@@ -174,6 +200,14 @@ past. It has no interval and no `last_done_on`:
 {"type": "once", "name": "Renew the passport", "due_on": "2027-04-01"}
 ```
 
+Something that follows the calendar has the type `schedule` and the fields of its
+[schedule](#schedules). It has no `last_done_on` either, until it is marked as
+done:
+
+```json
+{"type": "schedule", "name": "Pay rent", "schedule": "monthly", "on_day": 31}
+```
+
 Without a `type` it is `interval`.
 
 Unlike other requests, repeating this one creates a second habit. If no answer
@@ -182,9 +216,15 @@ arrives, list the habits before trying again.
 ### Change a habit
 
 `PATCH /api/v1/habits/42` changes the fields that are sent: `name`,
-`description`, `icon`, `interval_count`, `interval_unit`, `due_on` or `group_id`.
-Others are ignored, and so are those that don't belong to its type. Answers with
-the habit.
+`description`, `icon`, `type`, `group_id` and those of its type. Others are
+ignored. Answers with the habit.
+
+The type can change between `interval` and `schedule`, along with the fields that
+the new one needs. An interval counts from `last_done_on`, which is only used here
+if the habit was never done, and is today without it. Changing to or from `once`
+is a `422`.
+
+A schedule that was changed starts again, without the dates before that day.
 
 ### Delete a habit
 
@@ -228,8 +268,8 @@ Something to do once can't be done on a second day, which is a `409`.
 `DELETE /api/v1/habits/42/completions/2026-12-30` answers `200` with the habit.
 This is safe to repeat as well, and does nothing if that day isn't recorded.
 
-A habit that repeats always keeps at least one completion. Removing the only one
-is a `409`. Something to do once is due again after this.
+A habit with the type `interval` always keeps at least one completion. Removing the
+only one is a `409`. Something to do once is due again after this.
 
 ## List groups
 

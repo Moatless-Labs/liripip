@@ -5,21 +5,17 @@ defmodule LiripipWeb.API.HabitParams do
 
   alias Liripip.Habits
 
-  @fields ~w(name description icon interval_count interval_unit due_on group_id)
+  @fields ~w(name description icon interval_count interval_unit schedule on_weekday on_day on_week
+             on_month due_on group_id)
   @max_id 2 ** 63 - 1
 
   @doc """
-  The fields of a habit that can be changed. Others are ignored.
+  The fields of a habit that can be set. Others are ignored.
   """
-  def habit(params), do: Map.take(params, @fields)
-
-  @doc """
-  The fields for a new habit, which has a type and may say when it was last done.
-  """
-  def new_habit(params),
+  def habit(params),
     do:
       params
-      |> habit()
+      |> Map.take(@fields)
       |> rename(params, "type", "kind")
       |> rename(params, "last_done_on", "last_completed_on")
 
