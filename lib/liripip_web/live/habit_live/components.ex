@@ -4,6 +4,7 @@ defmodule LiripipWeb.HabitLive.Components do
   """
   use LiripipWeb, :html
 
+  alias Liripip.Habits.Icon
   alias LiripipWeb.HabitLive.{Format, TileColor}
   alias LiripipWeb.Links
 
@@ -238,10 +239,24 @@ defmodule LiripipWeb.HabitLive.Components do
       style={"--tile-color: #{TileColor.css(@habit.urgency.progress)}; --tail: #{TileColor.percent(@habit.urgency.progress)}%"}
       {@rest}
     >
-      <span class="tile-name">{@habit.name}</span>
+      <span class="tile-name" phx-no-format><span><.habit_icon name={@habit.icon} />{@habit.name}</span></span>
       <span class="tile-time">{Format.time_left(@habit.urgency)}</span>
       <span class="tile-tail" aria-hidden="true"></span>
     </button>
+    """
+  end
+
+  @doc """
+  The icon of a habit, as large as the text it is in. Shows nothing without one,
+  or if it doesn't exist anymore.
+  """
+  attr :name, :string, required: true
+
+  def habit_icon(assigns) do
+    assigns = assign(assigns, shapes: assigns.name && Icon.shapes(assigns.name))
+
+    ~H"""
+    <svg :if={@shapes} class="habit-icon" viewBox="0 0 24 24" aria-hidden="true">{raw(@shapes)}</svg>
     """
   end
 
@@ -268,6 +283,7 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :form, Phoenix.HTML.Form, required: true
   attr :groups, :list, required: true
   attr :new_group?, :boolean, required: true, doc: "whether to ask for the name of a new group"
+  attr :icons, :map, required: true, doc: "the icons to choose from, when open"
 
   def habit_fields(assigns) do
     ~H"""
@@ -317,6 +333,7 @@ defmodule LiripipWeb.HabitLive.Components do
       maxlength="50"
       required
     />
+    <.icon_field field={@form[:icon]} icons={@icons} />
     <.input
       field={@form[:description]}
       type="textarea"
@@ -325,6 +342,100 @@ defmodule LiripipWeb.HabitLive.Components do
     />
     """
   end
+
+  attr :field, Phoenix.HTML.FormField, required: true
+  attr :icons, :map, required: true
+
+  defp icon_field(assigns) do
+    # The habit may have been saved before the icon was renamed
+    assigns = assign(assigns, value: Icon.newest_name(assigns.field.value))
+
+    ~H"""
+    <fieldset class="mb-3">
+      <legend class="label mb-1">Icon (optional)</legend>
+      <%!-- Keeps the choice while it isn't among the icons below. If it is, that
+      one comes later in the form and wins. --%>
+      <input type="hidden" name={@field.name} value={@value} />
+      <button
+        id="icon-toggle"
+        type="button"
+        class="flex cursor-pointer items-center gap-2 underline"
+        phx-click="toggle_icons"
+        aria-expanded={to_string(@icons != nil)}
+        aria-controls="icon-choice"
+      >
+        <span :if={@value not in [nil, ""]} class="text-2xl">
+          <.habit_icon name={@value} />
+        </span>
+        {cond do
+          @icons -> "Hide icons"
+          @value in [nil, ""] -> "Choose an icon"
+          true -> "Change icon"
+        end}
+      </button>
+      <div :if={@icons} id="icon-choice" class="mt-2">
+        <%!-- Belongs to a form of its own, so that Enter doesn't save the habit --%>
+        <input
+          form="icon-search"
+          id="icon-query"
+          type="search"
+          name="query"
+          value={@icons.query}
+          class="input w-full"
+          placeholder="Search, for example water"
+          aria-label="Search icons"
+          autocomplete="off"
+          maxlength="50"
+          phx-debounce="150"
+        />
+        <div id="icons" class="icons">
+          <label id="icon-option-none" class="icon-choice icon-choice-none">
+            <input
+              id="icon-radio-none"
+              type="radio"
+              name={@field.name}
+              value=""
+              checked={@value in [nil, ""]}
+            />
+            <span>No icon</span>
+          </label>
+          <%!-- Without ids the browser would reuse one choice for another while
+          searching, but keep the value of the one that has the focus --%>
+          <label
+            :for={name <- @icons.names}
+            :key={name}
+            id={"icon-option-#{name}"}
+            class="icon-choice"
+            title={words(name)}
+          >
+            <input
+              id={"icon-radio-#{name}"}
+              type="radio"
+              name={@field.name}
+              value={name}
+              checked={@value == name}
+              aria-label={words(name)}
+            />
+            <span><.habit_icon name={name} /></span>
+          </label>
+          <button
+            :if={@icons.more?}
+            id="more-icons"
+            type="button"
+            class="col-span-full cursor-pointer py-2 underline"
+            phx-click="more_icons"
+          >
+            Show more
+          </button>
+        </div>
+        <p id="no-icons" role="status">{if(@icons.names == [], do: "No icons match.")}</p>
+      </div>
+      <p :for={{message, _} <- @field.errors} class="mt-1 text-error">{"Icon #{message}"}</p>
+    </fieldset>
+    """
+  end
+
+  defp words(name), do: String.replace(name, "-", " ")
 
   @doc """
   A dialog over the page. Escape, the close button and clicking outside all

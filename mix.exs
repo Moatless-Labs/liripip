@@ -59,6 +59,9 @@ defmodule Liripip.MixProject do
        app: false,
        compile: false,
        depth: 1},
+      # The icons of habits. docs/api.md names the version, for the apps.
+      {:lucide,
+       github: "lucide-icons/lucide", tag: "1.98.0", app: false, compile: false, depth: 1},
       {:swoosh, "~> 1.16"},
       {:gen_smtp, "~> 1.2"},
       {:hammer, "~> 7.6"},

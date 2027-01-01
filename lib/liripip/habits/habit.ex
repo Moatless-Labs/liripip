@@ -5,12 +5,14 @@ defmodule Liripip.Habits.Habit do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Liripip.Habits.Completion
+  alias Liripip.Habits.{Completion, Icon}
 
   schema "habits" do
     field :name, :string
     # Plain text, or nil
     field :description, :string
+    # A name that `Liripip.Habits.Icon` knows, or did when it was chosen
+    field :icon, :string
     field :interval_count, :integer
     field :interval_unit, Ecto.Enum, values: [:day, :week, :month, :year]
     # Set while the habit is put away
@@ -35,6 +37,7 @@ defmodule Liripip.Habits.Habit do
     |> cast(attrs, [
       :name,
       :description,
+      :icon,
       :interval_count,
       :interval_unit,
       :group_id,
@@ -45,6 +48,7 @@ defmodule Liripip.Habits.Habit do
     |> validate_length(:name, max: 100)
     |> update_change(:description, &clean_description/1)
     |> validate_length(:description, max: 2000)
+    |> validate_icon()
     |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
     |> validate_new_group_name()
     # The database can't look for larger ids, or for very negative ones
@@ -60,6 +64,18 @@ defmodule Liripip.Habits.Habit do
 
   # Forms send two characters for a line break, which would count twice
   defp clean_description(text), do: text |> String.replace("\r\n", "\n") |> String.trim()
+
+  # Only looks at a new icon, so a habit whose icon was dropped can be edited
+  defp validate_icon(changeset) do
+    with name when is_binary(name) <- get_change(changeset, :icon) do
+      case Icon.current_name(name) do
+        nil -> add_error(changeset, :icon, "is not a known icon")
+        current -> put_change(changeset, :icon, current)
+      end
+    else
+      _ -> changeset
+    end
+  end
 
   # Sending the field at all means that a new group is wanted
   defp validate_new_group_name(%{params: %{"new_group_name" => _}} = changeset),

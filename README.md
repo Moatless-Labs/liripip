@@ -24,6 +24,7 @@ the longer it's been, the longer the tail.
 - **Statistics** show how often you really do something, and which habits run late most often.
 - **Archive** a habit you don't need for now. It keeps its history and can be restored.
 - **Describe** a habit with anything you need when it comes due, such as a link to book an appointment.
+- **Choose an icon** for a habit to find its tile faster.
 - Open the details to record an earlier day, edit the habit, or delete it.
 
 ## Host it yourself
@@ -155,4 +156,5 @@ API can share them later.
 
 [AGPL-3.0](LICENSE). If you run a modified version for others over a network,
 you have to offer them its source code. The bundled fonts are under the
-[SIL Open Font License](priv/static/fonts).
+[SIL Open Font License](priv/static/fonts), and the icons of habits come from
+[Lucide](https://lucide.dev) under [its licenses](priv/licenses/lucide.txt).
