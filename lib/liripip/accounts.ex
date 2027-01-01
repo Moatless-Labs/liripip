@@ -4,7 +4,6 @@ defmodule Liripip.Accounts do
   """
 
   import Ecto.Query, warn: false
-  require Logger
   alias Liripip.RateLimit
   alias Liripip.Repo
 
@@ -368,8 +367,7 @@ defmodule Liripip.Accounts do
         {:ok, _email} ->
           :ok
 
-        {:error, reason} ->
-          Logger.error("Could not send an email: #{inspect(reason)}")
+        {:error, _reason} ->
           # Nothing arrived, so there is no inbox to protect
           RateLimit.reset(key, limit)
           {:error, :not_sent}

@@ -1,6 +1,8 @@
 defmodule Liripip.Accounts.UserNotifier do
   import Swoosh.Email
 
+  require Logger
+
   alias Liripip.Mailer
 
   # Delivers the email using the application mailer.
@@ -12,9 +14,25 @@ defmodule Liripip.Accounts.UserNotifier do
       |> subject(subject)
       |> text_body(body)
 
-    with {:ok, _metadata} <- Mailer.deliver(email) do
-      {:ok, email}
+    case Mailer.deliver(email) do
+      {:ok, _metadata} ->
+        {:ok, email}
+
+      {:error, reason} ->
+        # Logged here because most callers don't tell anyone about a failure
+        Logger.error(
+          "Could not send the email #{inspect(subject)}: #{describe(reason, recipient)}"
+        )
+
+        {:error, reason}
     end
+  end
+
+  # Mail servers often repeat the recipient's address in their answer
+  defp describe(reason, recipient) do
+    reason
+    |> inspect()
+    |> String.replace(~r/#{Regex.escape(recipient)}/iu, "[recipient]")
   end
 
   @doc """
