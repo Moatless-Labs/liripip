@@ -71,14 +71,15 @@ defmodule Liripip.Habits.OneOffTest do
     end
 
     test "never changes the kind", %{scope: scope, today: today} do
-      once = one_off_fixture(scope)
-      attrs = %{kind: "interval", interval_count: 3, interval_unit: "day"}
-      assert {:ok, %{kind: :once, interval_count: nil}} = Habits.update_habit(scope, once, attrs)
-
-      habit = habit_fixture(scope)
-
-      assert {:ok, %{kind: :interval, due_on: nil}} =
-               Habits.update_habit(scope, habit, %{kind: "once", due_on: today})
+      for {habit, attrs} <- [
+            {one_off_fixture(scope),
+             %{kind: "interval", interval_count: 3, interval_unit: "day"}},
+            {habit_fixture(scope), %{kind: "once", due_on: today}}
+          ] do
+        assert {:error, changeset} = Habits.update_habit(scope, habit, attrs)
+        assert errors_on(changeset) == %{kind: ["can't be changed to or from once"]}
+        assert {:ok, _} = Habits.update_habit(scope, habit, %{kind: habit.kind, name: "Same"})
+      end
     end
   end
 
