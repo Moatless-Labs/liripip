@@ -135,6 +135,12 @@ defmodule LiripipWeb.API.HabitControllerTest do
     assert change.(%{name: "Call mom"}) == "phone"
     assert change.(%{icon: "help-circle"}) == "circle-question-mark"
     assert change.(%{icon: nil}) == nil
+
+    # Saved before it was renamed or dropped
+    for {saved, answered} <- [{"help-circle", "circle-question-mark"}, {"dropped", "dropped"}] do
+      habit |> Ecto.Changeset.change(icon: saved) |> Repo.update!()
+      assert conn |> get(~p"/api/v1/habits/#{habit}") |> data() |> Map.fetch!("icon") == answered
+    end
   end
 
   test "archives, restores and deletes", %{conn: conn, scope: scope} do

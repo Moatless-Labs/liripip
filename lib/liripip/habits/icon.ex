@@ -103,6 +103,12 @@ defmodule Liripip.Habits.Icon do
   def current_name(name), do: @renamed[name]
 
   @doc """
+  Like `current_name/1`, but leaves the name as it is if there is no such icon,
+  which can happen to a habit when a later version drops it.
+  """
+  def newest_name(name), do: current_name(name) || name
+
+  @doc """
   The SVG elements of an icon, for a canvas of 24 by 24. Returns `nil` if there
   is no such icon, which can happen to a habit when a later version drops it.
   """

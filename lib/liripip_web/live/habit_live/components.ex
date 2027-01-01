@@ -347,12 +347,15 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :icons, :map, required: true
 
   defp icon_field(assigns) do
+    # The habit may have been saved before the icon was renamed
+    assigns = assign(assigns, value: Icon.newest_name(assigns.field.value))
+
     ~H"""
     <fieldset class="mb-3">
       <legend class="label mb-1">Icon (optional)</legend>
       <%!-- Keeps the choice while it isn't among the icons below. If it is, that
       one comes later in the form and wins. --%>
-      <input type="hidden" name={@field.name} value={@field.value} />
+      <input type="hidden" name={@field.name} value={@value} />
       <button
         id="icon-toggle"
         type="button"
@@ -361,12 +364,12 @@ defmodule LiripipWeb.HabitLive.Components do
         aria-expanded={to_string(@icons != nil)}
         aria-controls="icon-choice"
       >
-        <span :if={@field.value not in [nil, ""]} class="text-2xl">
-          <.habit_icon name={@field.value} />
+        <span :if={@value not in [nil, ""]} class="text-2xl">
+          <.habit_icon name={@value} />
         </span>
         {cond do
           @icons -> "Hide icons"
-          @field.value in [nil, ""] -> "Choose an icon"
+          @value in [nil, ""] -> "Choose an icon"
           true -> "Change icon"
         end}
       </button>
@@ -391,16 +394,21 @@ defmodule LiripipWeb.HabitLive.Components do
               type="radio"
               name={@field.name}
               value=""
-              checked={@field.value in [nil, ""]}
+              checked={@value in [nil, ""]}
             />
             <span>No icon</span>
           </label>
-          <label :for={name <- @icons.names} :key={name} class="icon-choice" title={words(name)}>
+          <label
+            :for={name <- @icons.names}
+            :key={name}
+            class="icon-choice"
+            title={words(name)}
+          >
             <input
               type="radio"
               name={@field.name}
               value={name}
-              checked={@field.value == name}
+              checked={@value == name}
               aria-label={words(name)}
             />
             <span><.habit_icon name={name} /></span>

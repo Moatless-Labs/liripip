@@ -3,6 +3,7 @@ defmodule LiripipWeb.API.HabitJSON do
   Habits as apps get them, with everything that is worked out from the rules.
   """
 
+  alias Liripip.Habits.Icon
   alias LiripipWeb.HabitLive.TileColor
 
   def index(%{habits: habits, today: today, sort: sort}),
@@ -15,7 +16,7 @@ defmodule LiripipWeb.API.HabitJSON do
       id: habit.id,
       name: habit.name,
       description: habit.description,
-      icon: habit.icon,
+      icon: Icon.newest_name(habit.icon),
       interval_count: habit.interval_count,
       interval_unit: habit.interval_unit,
       group_id: habit.group_id,

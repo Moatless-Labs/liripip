@@ -84,6 +84,16 @@ defmodule LiripipWeb.IconsTest do
     assert has_element?(lv, "#tile-#{habit.id}", "Renamed")
   end
 
+  test "that were renamed are still chosen", %{conn: conn, scope: scope} do
+    habit =
+      scope |> habit_fixture() |> Ecto.Changeset.change(icon: "help-circle") |> Repo.update!()
+
+    {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
+    lv |> element("#icon-toggle") |> render_click()
+    search(lv, "circle question mark")
+    assert has_element?(lv, "#{choice("circle-question-mark")}[checked]")
+  end
+
   test "that don't exist are refused", %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/habits/new")
     params = %{name: "a", icon: "nope", interval_count: 1, interval_unit: "day"}
