@@ -260,18 +260,24 @@ defmodule Liripip.Habits do
   Updates a habit. See `create_habit/2` for groups.
 
   It can change between an interval and a schedule, and remembers what it had
-  before. If it was never done, an interval needs `last_completed_on`.
+  before. If it was never done, an interval needs `last_completed_on`. Returns
+  `{:error, :not_found}` if the habit no longer exists.
   """
   def update_habit(%Scope{} = scope, %Habit{} = habit, attrs) do
     authorize!(scope, habit)
 
-    scope
-    |> change_habit(habit, attrs)
-    |> Habit.start_schedule(today(scope))
-    |> save_in_group(scope, fn changeset ->
-      remember_interval(changeset, today(scope))
+    update_locked(scope, habit, fn %{id: id} ->
+      # Another tab may have changed it since the form was opened
+      habit = scope |> habits_query() |> Repo.get!(id)
+
+      changeset =
+        scope
+        |> change_habit(habit, attrs)
+        |> Habit.start_schedule(today(scope))
+        |> put_group(scope)
 
       with {:ok, habit} <- Repo.update(changeset) do
+        remember_interval(changeset, today(scope))
         ensure_completion(habit, changeset)
         {:ok, habit}
       end
@@ -286,17 +292,10 @@ defmodule Liripip.Habits do
 
   defp ensure_completion(_habit, _changeset), do: nil
 
-  defp remember_interval(%{valid?: true, data: habit, changes: changes}, today) do
-    # Read again, because another tab may have changed it since the form was opened
-    old =
-      Repo.one(
-        from h in Habit,
-          where: h.id == ^habit.id,
-          select: map(h, ^Habit.timing_fields()),
-          lock: "FOR UPDATE"
-      )
+  defp remember_interval(%{data: habit, changes: changes}, today) do
+    old = Map.take(habit, Habit.timing_fields())
 
-    if old && Map.merge(old, Map.take(changes, Map.keys(old))) != old do
+    if Map.merge(old, Map.take(changes, Map.keys(old))) != old do
       latest = from p in PastInterval, where: p.habit_id == ^habit.id, select: max(p.changed_on)
       # Moving to an earlier timezone can make today a day before the latest
       # change, but the changes have to stay in order
@@ -309,8 +308,6 @@ defmodule Liripip.Habits do
       |> Repo.insert!(on_conflict: :nothing, conflict_target: [:habit_id, :changed_on])
     end
   end
-
-  defp remember_interval(_invalid, _today), do: nil
 
   @doc """
   A changeset for the edit habit form.

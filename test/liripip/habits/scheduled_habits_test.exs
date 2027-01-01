@@ -130,6 +130,32 @@ defmodule Liripip.Habits.ScheduledHabitsTest do
       assert errors_on(changeset) == %{last_completed_on: ["can't be in the future"]}
     end
 
+    test "saves what was sent, also if the habit changed in the meantime", context do
+      %{scope: scope, today: today} = context
+      old = scheduled_fixture(scope, schedule: :weekly, on_weekday: 2)
+      {:ok, _} = Habits.complete_habit(scope, old)
+      interval = %{kind: "interval", interval_count: 3, interval_unit: "day"}
+      {:ok, _} = Habits.update_habit(scope, old, interval)
+      weekly = %{kind: "schedule", schedule: "weekly", on_weekday: 2}
+
+      assert {:ok, _} = Habits.update_habit(scope, old, weekly)
+      assert %{kind: :schedule, on_weekday: 2} = habit = Habits.get_habit(scope, old.id, today)
+      assert %{interval_count: nil, scheduled_on: ^today} = habit
+
+      # The other tab emptied the weekday
+      {:ok, _} = Habits.update_habit(scope, old, %{schedule: "monthly", on_day: 31})
+      attrs = %{schedule: "monthly_weekday", on_week: 1, on_weekday: 2}
+      assert {:ok, %{on_weekday: 2, on_day: nil}} = Habits.update_habit(scope, old, attrs)
+
+      {:ok, _} = Habits.update_habit(scope, old, %{schedule: "monthly", on_day: 31})
+      attrs = %{schedule: "monthly_weekday", on_week: 1}
+      assert {:error, changeset} = Habits.update_habit(scope, old, attrs)
+      assert errors_on(changeset) == %{on_weekday: ["can't be blank"]}
+
+      {:ok, _} = Habits.delete_habit(scope, old)
+      assert Habits.update_habit(scope, old, %{name: "Gone"}) == {:error, :not_found}
+    end
+
     test "the schedule starts it again, but other changes don't", %{scope: scope, today: today} do
       start = Date.add(today, -100)
       habit = scheduled_fixture(scope, scheduled_on: start)

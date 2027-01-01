@@ -389,6 +389,9 @@ defmodule LiripipWeb.HabitLive.Index do
       {:ok, _habit} ->
         {:noreply, push_patch(socket, to: ~p"/")}
 
+      {:error, :not_found} ->
+        {:noreply, socket |> put_not_found() |> push_patch(to: ~p"/")}
+
       {:error, changeset} ->
         {:noreply, assign(socket, form: to_form(changeset), new_group?: new_group?)}
     end

@@ -81,6 +81,21 @@ defmodule LiripipWeb.SchedulesTest do
     end
   end
 
+  test "a form that is behind saves what it shows", %{conn: conn, scope: scope} do
+    habit = scheduled_fixture(scope, schedule: :weekly, on_weekday: 2)
+    {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
+    {:ok, _} = Habits.update_habit(scope, habit, %{schedule: "monthly", on_day: 31})
+    choose(lv, %{schedule: "monthly_weekday"})
+    lv |> habit_form(%{on_week: "1"}) |> render_submit()
+    assert has_element?(lv, "#details-#{habit.id}", "Every month on the first Tuesday")
+
+    {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
+    {:ok, _} = Habits.delete_habit(scope, habit)
+    lv |> element("#habit-form") |> render_submit()
+    assert_patch(lv, ~p"/")
+    assert has_element?(lv, "#flash-error")
+  end
+
   test "an interval asks for the last time if there is none", %{conn: conn, scope: scope} do
     habit = scheduled_fixture(scope)
     {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
