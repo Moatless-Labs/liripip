@@ -154,6 +154,11 @@ The rules live in `lib/liripip/habits.ex` and the modules beside it. The pages
 in `lib/liripip_web` call into them and hold no rules of their own, so that an
 API can share them later.
 
+## Contributing
+
+Bug reports and ideas are welcome. Code from others has to wait for a contributor
+licence agreement, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [AGPL-3.0](LICENSE). If you run a modified version for others over a network,
