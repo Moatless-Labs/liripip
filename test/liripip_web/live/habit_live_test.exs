@@ -142,6 +142,11 @@ defmodule LiripipWeb.HabitLiveTest do
              |> render_change() =~ "in the future"
 
       assert lv |> form("#habit-form", habit: %{name: ""}) |> render_submit() =~ "be blank"
+
+      long = String.duplicate("a", 2001)
+      lv |> form("#habit-form", habit: %{description: long}) |> render_submit()
+      assert has_element?(lv, "#habit-form", "should be at most 2000 character(s)")
+      assert has_element?(lv, "#habit_description", long)
     end
   end
 
@@ -156,6 +161,22 @@ defmodule LiripipWeb.HabitLiveTest do
       assert has_element?(lv, details, "Every 10 days")
       assert has_element?(lv, details, "(3 days ago)")
       assert has_element?(lv, details, "(7 days left)")
+    end
+
+    test "show the description, if there is one", %{conn: conn, habit: habit} do
+      {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
+      refute has_element?(lv, ".habit-description")
+
+      html = "<b>Ask</b> for Sam.\nNot Kim."
+      lv |> form("#habit-form", habit: %{description: html}) |> render_submit()
+      # As text, so the tags aren't elements
+      assert has_element?(lv, "#details-#{habit.id} .habit-description", "<b>Ask</b> for Sam.")
+      refute has_element?(lv, ".habit-description b")
+
+      {:ok, lv, _html} = live(conn, ~p"/habits/#{habit}/edit")
+      assert has_element?(lv, "#habit_description", "Not Kim.")
+      lv |> form("#habit-form", habit: %{description: ""}) |> render_submit()
+      refute has_element?(lv, ".habit-description")
     end
 
     test "are pinned one at a time", %{conn: conn, scope: scope, habit: habit} do

@@ -196,6 +196,7 @@ defmodule LiripipWeb.HabitLive.Components do
   defp details(assigns) do
     ~H"""
     <p class="text-xl font-bold leading-tight wrap-anywhere">{@habit.name}</p>
+    <p :if={@habit.description} class="habit-description" phx-no-format>{@habit.description}</p>
     <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4">
       <dt>Repeat</dt>
       <dd>{Format.interval(@habit)}</dd>
@@ -250,6 +251,7 @@ defmodule LiripipWeb.HabitLive.Components do
   @doc """
   The fields shared by the forms for new and existing habits.
   """
+  # The description has no maxlength, because that silently cuts off what is pasted
   attr :form, Phoenix.HTML.Form, required: true
   attr :groups, :list, required: true
   attr :new_group?, :boolean, required: true, doc: "whether to ask for the name of a new group"
@@ -301,6 +303,12 @@ defmodule LiripipWeb.HabitLive.Components do
       autocomplete="off"
       maxlength="50"
       required
+    />
+    <.input
+      field={@form[:description]}
+      type="textarea"
+      label="Description (optional)"
+      rows="3"
     />
     """
   end

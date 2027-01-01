@@ -175,6 +175,7 @@ body {
 .label,
 .input,
 .select,
+.textarea,
 .btn,
 .alert {
   font-size: 1.0625rem;
@@ -318,6 +319,15 @@ body {
 .is-pinned .tile {
   outline: 3px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Scrolls on its own so that the buttons below stay in view */
+.habit-description {
+  max-height: 8.5rem;
+  margin-top: 0.5rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Scrolls on its own so that a long history leaves the details in view */
