@@ -45,6 +45,7 @@ defmodule LiripipWeb.API.HabitControllerTest do
              "id" => late.id,
              "name" => "Late",
              "description" => nil,
+             "icon" => nil,
              "interval_count" => 10,
              "interval_unit" => "day",
              "group_id" => group.id,
@@ -83,6 +84,8 @@ defmodule LiripipWeb.API.HabitControllerTest do
     for {field, value, message} <- [
           {:description, String.duplicate("a", 2001), "should be at most 2000 character(s)"},
           {:description, ["a"], "is invalid"},
+          {:icon, "nope", "is not a known icon"},
+          {:icon, 5, "is invalid"},
           {:interval_count, 0, "must be greater than 0"},
           {:interval_unit, "decade", "is invalid"},
           {:name, %{a: 1}, "is invalid"},
@@ -123,6 +126,15 @@ defmodule LiripipWeb.API.HabitControllerTest do
     change = &(conn |> patch(~p"/api/v1/habits/#{id}", &1) |> data() |> Map.fetch!("description"))
     assert change.(%{name: "Get a haircut"}) == text
     assert change.(%{description: nil}) == nil
+  end
+
+  test "icons can be chosen, and get their current name", %{conn: conn, scope: scope} do
+    habit = habit_fixture(scope)
+    change = &(conn |> patch(~p"/api/v1/habits/#{habit}", &1) |> data() |> Map.fetch!("icon"))
+    assert change.(%{icon: "phone"}) == "phone"
+    assert change.(%{name: "Call mom"}) == "phone"
+    assert change.(%{icon: "help-circle"}) == "circle-question-mark"
+    assert change.(%{icon: nil}) == nil
   end
 
   test "archives, restores and deletes", %{conn: conn, scope: scope} do

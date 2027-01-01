@@ -92,6 +92,7 @@ wait.
     "id": 42,
     "name": "Clean the oven",
     "description": "https://example.com/manual",
+    "icon": "microwave",
     "interval_count": 3,
     "interval_unit": "month",
     "group_id": null,
@@ -108,6 +109,7 @@ wait.
 | Field | Meaning |
 | --- | --- |
 | `description` | Plain text of up to 2,000 characters, which can have several lines, or `null`. The website turns `http://` and `https://` addresses in it into links |
+| `icon` | The name of an [icon](#icons), or `null` |
 | `interval_unit` | `day`, `week`, `month` or `year` |
 | `group_id` | One of the [groups](#list-groups), or `null` |
 | `archived_at` | When it was archived, in UTC, or `null` |
@@ -118,6 +120,16 @@ wait.
 Days follow the timezone in the person's settings on the website, which may
 differ from that of the device. The last three fields change at midnight there,
 so load habits again on a new day.
+
+### Icons
+
+Icons are those of [Lucide 1.98.0](https://github.com/lucide-icons/lucide/tree/1.98.0/icons),
+by the names of the files without `.svg`. Bring them along in your app, since the
+API only has the names.
+
+Former names of renamed icons are accepted, and answered with the current one. An
+unknown name is a `422`. Servers of other versions can have icons that your app
+doesn't know. Show such a habit without one.
 
 ### List habits
 
@@ -138,8 +150,8 @@ divided by group.
 {"name": "Clean the oven", "interval_count": 3, "interval_unit": "month", "last_done_on": "2026-12-01"}
 ```
 
-`last_done_on` is optional and is today without it. `description` and `group_id`
-are optional too. Answers `201` with the habit.
+`last_done_on` is optional and is today without it. `description`, `icon`
+and `group_id` are optional too. Answers `201` with the habit.
 
 Unlike other requests, repeating this one creates a second habit. If no answer
 arrives, list the habits before trying again.
@@ -147,8 +159,8 @@ arrives, list the habits before trying again.
 ### Change a habit
 
 `PATCH /api/v1/habits/42` changes the fields that are sent: `name`,
-`description`, `interval_count`, `interval_unit` or `group_id`. Others are
-ignored. Answers with the habit.
+`description`, `icon`, `interval_count`, `interval_unit` or `group_id`. Others
+are ignored. Answers with the habit.
 
 ### Delete a habit
 
