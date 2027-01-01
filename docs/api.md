@@ -91,6 +91,7 @@ wait.
   "data": {
     "id": 42,
     "name": "Clean the oven",
+    "description": "https://example.com/manual",
     "interval_count": 3,
     "interval_unit": "month",
     "group_id": null,
@@ -106,6 +107,7 @@ wait.
 
 | Field | Meaning |
 | --- | --- |
+| `description` | Plain text of up to 2,000 characters, which can have several lines, or `null`. The website turns `http://` and `https://` addresses in it into links |
 | `interval_unit` | `day`, `week`, `month` or `year` |
 | `group_id` | One of the [groups](#list-groups), or `null` |
 | `archived_at` | When it was archived, in UTC, or `null` |
@@ -136,8 +138,8 @@ divided by group.
 {"name": "Clean the oven", "interval_count": 3, "interval_unit": "month", "last_done_on": "2026-12-01"}
 ```
 
-`last_done_on` is optional and is today without it. `group_id` is optional too.
-Answers `201` with the habit.
+`last_done_on` is optional and is today without it. `description` and `group_id`
+are optional too. Answers `201` with the habit.
 
 Unlike other requests, repeating this one creates a second habit. If no answer
 arrives, list the habits before trying again.
@@ -145,8 +147,8 @@ arrives, list the habits before trying again.
 ### Change a habit
 
 `PATCH /api/v1/habits/42` changes the fields that are sent: `name`,
-`interval_count`, `interval_unit` or `group_id`. Others are ignored. Answers with
-the habit.
+`description`, `interval_count`, `interval_unit` or `group_id`. Others are
+ignored. Answers with the habit.
 
 ### Delete a habit
 

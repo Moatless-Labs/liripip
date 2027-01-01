@@ -5,7 +5,7 @@ defmodule LiripipWeb.API.HabitParams do
 
   alias Liripip.Habits
 
-  @fields ~w(name interval_count interval_unit group_id)
+  @fields ~w(name description interval_count interval_unit group_id)
   @max_id 2 ** 63 - 1
 
   @doc """

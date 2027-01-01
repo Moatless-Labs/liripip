@@ -44,6 +44,7 @@ defmodule LiripipWeb.API.HabitControllerTest do
     assert first == %{
              "id" => late.id,
              "name" => "Late",
+             "description" => nil,
              "interval_count" => 10,
              "interval_unit" => "day",
              "group_id" => group.id,
@@ -80,6 +81,8 @@ defmodule LiripipWeb.API.HabitControllerTest do
     theirs = group_fixture(user_scope_fixture(), "Kitchen")
 
     for {field, value, message} <- [
+          {:description, String.duplicate("a", 2001), "should be at most 2000 character(s)"},
+          {:description, ["a"], "is invalid"},
           {:interval_count, 0, "must be greater than 0"},
           {:interval_unit, "decade", "is invalid"},
           {:name, %{a: 1}, "is invalid"},
@@ -108,6 +111,18 @@ defmodule LiripipWeb.API.HabitControllerTest do
 
     assert %{"name" => [_]} =
              conn |> patch(~p"/api/v1/habits/#{habit}", %{name: ""}) |> errors(422)
+  end
+
+  test "descriptions can be added, kept and removed", %{conn: conn} do
+    text = "Ask for Sam.\nhttps://salon.example.com/book"
+    attrs = %{name: "Haircut", interval_count: 6, interval_unit: "week", description: text}
+
+    assert %{"id" => id, "description" => ^text} =
+             conn |> post(~p"/api/v1/habits", attrs) |> data(201)
+
+    change = &(conn |> patch(~p"/api/v1/habits/#{id}", &1) |> data() |> Map.fetch!("description"))
+    assert change.(%{name: "Get a haircut"}) == text
+    assert change.(%{description: nil}) == nil
   end
 
   test "archives, restores and deletes", %{conn: conn, scope: scope} do
