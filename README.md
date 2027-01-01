@@ -155,4 +155,5 @@ API can share them later.
 
 [AGPL-3.0](LICENSE). If you run a modified version for others over a network,
 you have to offer them its source code. The bundled fonts are under the
-[SIL Open Font License](priv/static/fonts).
+[SIL Open Font License](priv/static/fonts), and the icons of habits come from
+[Lucide](https://lucide.dev) under [its licenses](priv/licenses/lucide.txt).
