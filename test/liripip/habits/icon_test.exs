@@ -28,6 +28,20 @@ defmodule Liripip.Habits.IconTest do
     for odd <- ["-", "  ", "\\ (.* ["], do: assert(Icon.search(odd) == Icon.search(""))
   end
 
+  test "finds icons by the keywords they share" do
+    for {word, name} <- [
+          {"password", "lock"},
+          {"profile", "user"},
+          {"money", "euro"},
+          {"appointment", "clipboard-clock"}
+        ],
+        do: assert(name in Icon.search(word))
+
+    # Not by how the sharing is written down
+    for word <- ["extends", "group:lock"], do: assert(Icon.search(word) == [])
+    assert length(Icon.search("group")) < 100
+  end
+
   test "renamed icons can still be drawn" do
     assert Icon.shapes("help-circle") == Icon.shapes("circle-question-mark")
     refute "help-circle" in Icon.search("help")

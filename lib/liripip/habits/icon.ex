@@ -9,6 +9,7 @@ defmodule Liripip.Habits.Icon do
   @external_resource "mix.lock"
 
   @folder Path.expand("../../../deps/lucide/icons", __DIR__)
+  @groups Path.expand("../../../deps/lucide/groups", __DIR__)
 
   # Shown first, because the alphabet starts with arrows and alarms
   @suggested ~w(
@@ -55,6 +56,24 @@ defmodule Liripip.Habits.Icon do
     "toothbrush" => ~w(teeth)
   }
 
+  infos = Map.new(files, fn {name, _shapes, info} -> {name, info} end)
+
+  groups =
+    for file <- Path.wildcard(Path.join(@groups, "*.json")),
+        into: %{},
+        do: {Path.basename(file, ".json"), Jason.decode!(File.read!(file))["tags"]}
+
+  # Many keywords are references to those of a group or another icon. Fails for
+  # an unknown one, since the search would be worse without anyone noticing.
+  keywords = fn keywords, tags ->
+    Enum.flat_map(tags, fn
+      "$group:" <> group -> Map.fetch!(groups, group)
+      "$extends:" <> name -> keywords.(keywords, Map.fetch!(infos, name)["tags"])
+      <<"$", letter, _::binary>> = tag when letter in ?a..?z -> raise "unknown reference #{tag}"
+      tag -> [tag]
+    end)
+  end
+
   words = &(&1 |> String.downcase() |> String.split(~r/[^\p{L}\p{N}]+/u, trim: true))
 
   # Name, the words in the name, and the words it can also be found by
@@ -62,7 +81,10 @@ defmodule Liripip.Habits.Icon do
              !info["deprecated"],
              do:
                {name, words.(name),
-                Enum.uniq(Enum.flat_map(info["tags"], words) ++ Map.get(@more_words, name, []))}
+                Enum.uniq(
+                  Enum.flat_map(keywords.(keywords, info["tags"]), words) ++
+                    Map.get(@more_words, name, [])
+                )}
 
   @names @suggested ++ (Enum.map(@index, &elem(&1, 0)) -- @suggested)
 
