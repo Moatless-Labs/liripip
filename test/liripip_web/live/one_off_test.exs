@@ -117,4 +117,16 @@ defmodule LiripipWeb.OneOffTest do
 
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/habits/#{open}/statistics")
   end
+
+  test "restoring says where the item went", %{conn: conn, scope: scope} do
+    [open, done] = for name <- ~w(Open Finished), do: one_off_fixture(scope, name: name)
+    {:ok, _} = Habits.complete_habit(scope, done)
+    for item <- [open, done], do: {:ok, _} = Habits.archive_habit(scope, item)
+    {:ok, lv, _html} = live(conn, ~p"/habits/archived")
+
+    for {item, place} <- [{open, "back with your habits"}, {done, "back under Done"}] do
+      lv |> element("#archived-#{item.id} button", "Restore") |> render_click()
+      assert has_element?(lv, "#flash-info", "#{item.name} is #{place}")
+    end
+  end
 end

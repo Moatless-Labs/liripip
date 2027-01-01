@@ -77,7 +77,7 @@ defmodule LiripipWeb.HabitLive.Archived do
   def handle_event("restore", %{"id" => id}, socket) do
     with %{} = habit <- find(socket, id),
          {:ok, _} <- Habits.restore_habit(socket.assigns.current_scope, habit) do
-      {:noreply, show(socket, :info, "#{habit.name} is back with your habits.")}
+      {:noreply, show(socket, :info, restored_message(habit))}
     else
       _ -> {:noreply, show(socket, :error, "This habit was restored or deleted.")}
     end
@@ -94,6 +94,11 @@ defmodule LiripipWeb.HabitLive.Archived do
 
   @impl true
   def handle_info(:habits_changed, socket), do: {:noreply, load_habits(socket)}
+
+  defp restored_message(%{kind: :once, last_completed_on: %Date{}} = item),
+    do: "#{item.name} is back under Done."
+
+  defp restored_message(habit), do: "#{habit.name} is back with your habits."
 
   defp find(socket, id), do: Enum.find(socket.assigns.habits, &(&1.id == id))
   defp show(socket, kind, message), do: socket |> clear_flash() |> put_flash(kind, message)
