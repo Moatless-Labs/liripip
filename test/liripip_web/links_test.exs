@@ -25,11 +25,23 @@ defmodule LiripipWeb.LinksTest do
           {"[x](https://a.example/x)", "https://a.example/x"},
           {"https://a.example/Oven_(baking)", "https://a.example/Oven_(baking)"},
           {"(https://a.example/Oven_(baking))", "https://a.example/Oven_(baking)"},
+          {"[https://a.example/x]: a", "https://a.example/x"},
+          {"see `https://a.example/x` ok", "https://a.example/x"},
+          {"https://a.example/x。次", "https://a.example/x"},
+          {"（https://a.example/x）", "https://a.example/x"},
+          {"「https://a.example/x」、次", "https://a.example/x"},
+          {"https://a.example/東京_(曖昧)！", "https://a.example/東京_(曖昧)"},
+          {"https://a.example/한국어", "https://a.example/한국어"},
           {"https://a.example/x/", "https://a.example/x/"},
           {"http://[::1]:4000/", "http://[::1]:4000/"}
         ] do
       assert links(text) == [link]
     end
+  end
+
+  test "finds both addresses of a Markdown link" do
+    assert links("[https://a.example/x](https://a.example/y).") ==
+             ~w(https://a.example/x https://a.example/y)
   end
 
   test "nothing else is a link" do
@@ -55,7 +67,8 @@ defmodule LiripipWeb.LinksTest do
           "",
           " a  https://a.example).\n\n b ",
           "https://a.example",
-          "https://a.example https://b.example..."
+          "https://a.example https://b.example...",
+          "[https://a.example](https://b.example/x`)。"
         ] do
       assert text |> Links.split() |> Enum.map_join(&elem(&1, 1)) == text
     end
