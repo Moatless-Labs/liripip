@@ -179,6 +179,24 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, ".habit-description")
     end
 
+    test "link addresses in the description once they are pinned", %{conn: conn, scope: scope} do
+      text = "Book:\nhttps://salon.example.com/book?a=1&b=2. Not javascript:alert(1)"
+      habit = habit_fixture(scope, description: text)
+      {:ok, lv, _html} = live(conn, ~p"/")
+      description = "#details-#{habit.id} .habit-description"
+      assert has_element?(lv, "#{description} a", "https://salon.example.com/book?a=1&b=2")
+      refute has_element?(lv, "#{description} a[href]")
+
+      lv |> element("#tile-#{habit.id}") |> render_click()
+      link = "a[href='https://salon.example.com/book?a=1&b=2'][target='_blank']"
+      assert has_element?(lv, "#{description} #{link}[rel='noopener noreferrer']")
+
+      # Exactly as written, without spaces or lines from the template
+      html = lv |> element(description) |> render() |> LazyHTML.from_fragment()
+      assert LazyHTML.text(html) == text
+      assert html |> LazyHTML.query("a") |> Enum.count() == 1
+    end
+
     test "are pinned one at a time", %{conn: conn, scope: scope, habit: habit} do
       other = habit_fixture(scope)
       {:ok, lv, _html} = live(conn, ~p"/")

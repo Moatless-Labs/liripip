@@ -5,6 +5,7 @@ defmodule LiripipWeb.HabitLive.Components do
   use LiripipWeb, :html
 
   alias LiripipWeb.HabitLive.{Format, TileColor}
+  alias LiripipWeb.Links
 
   @doc """
   A tile together with its details, which float next to it.
@@ -45,7 +46,7 @@ defmodule LiripipWeb.HabitLive.Components do
         }
         phx-key="Escape"
       >
-        <.details habit={@habit} />
+        <.details habit={@habit} pinned={@pinned} />
         <p :if={!@pinned} class="mt-2">Double-click to mark as done today.</p>
         <div :if={@pinned} class="mt-3">
           <.button phx-click={JS.push("complete", value: %{id: @habit.id})} variant="primary">
@@ -192,11 +193,12 @@ defmodule LiripipWeb.HabitLive.Components do
   end
 
   attr :habit, Liripip.Habits.Habit, required: true
+  attr :pinned, :boolean, required: true
 
   defp details(assigns) do
     ~H"""
     <p class="text-xl font-bold leading-tight wrap-anywhere">{@habit.name}</p>
-    <p :if={@habit.description} class="habit-description" phx-no-format>{@habit.description}</p>
+    <.description :if={@habit.description} text={@habit.description} pinned={@pinned} />
     <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4">
       <dt>Repeat</dt>
       <dd>{Format.interval(@habit)}</dd>
@@ -207,6 +209,17 @@ defmodule LiripipWeb.HabitLive.Components do
       <dt>Due</dt>
       <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
     </dl>
+    """
+  end
+
+  attr :text, :string, required: true
+  attr :pinned, :boolean, required: true
+
+  # Without an address, links only look like links. Previews close when the focus
+  # leaves the tile, so it must not be able to move to a link in them.
+  defp description(assigns) do
+    ~H"""
+    <p class="habit-description" phx-no-format><%= for part <- Links.split(@text) do %><%= case part do %><% {:text, text} -> %>{text}<% {:link, url} -> %><a href={@pinned && url} target="_blank" rel="noopener noreferrer" class="underline">{url}</a><% end %><% end %></p>
     """
   end
 
