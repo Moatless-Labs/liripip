@@ -506,11 +506,12 @@ defmodule Liripip.Accounts do
 
   @doc """
   Generates a session token.
+
+  Returns `nil` if the password changed since the user was loaded.
   """
   def generate_user_session_token(user) do
     {token, user_token} = UserToken.build_session_token(user)
-    Repo.insert!(user_token)
-    token
+    if insert_login_token(user, user_token), do: token
   end
 
   @doc """
@@ -548,7 +549,99 @@ defmodule Liripip.Accounts do
     :ok
   end
 
+  ## Devices
+
+  @doc """
+  Logs in an app on a device, such as a phone. The same limits apply as for
+  `log_in/3`.
+
+  Takes an `email`, a `password` and a `device_name`, by which people recognize
+  it in their settings. Returns a token that works until it is unused for 90
+  days, is revoked, or the password changes. It can't be shown again.
+  """
+  def log_in_device(attrs, visitor) do
+    types = %{email: :string, password: :string, device_name: :string}
+
+    changeset =
+      {%{}, types}
+      |> Ecto.Changeset.cast(attrs, Map.keys(types))
+      |> Ecto.Changeset.update_change(:device_name, &(&1 && String.trim(&1)))
+      |> Ecto.Changeset.validate_required(Map.keys(types))
+      |> Ecto.Changeset.validate_length(:device_name, max: 100)
+
+    with {:ok, login} <- Ecto.Changeset.apply_action(changeset, :insert),
+         {:ok, user} <- log_in(login.email, login.password, visitor) do
+      {token, user_token} = UserToken.build_device_token(user, login.device_name)
+      Repo.delete_all(from t in UserToken.expired_devices_query(), where: t.user_id == ^user.id)
+
+      if insert_login_token(user, user_token),
+        do: {:ok, token},
+        else: {:error, :invalid_credentials}
+    end
+  end
+
+  @doc """
+  Gets the user and the device that a token belongs to, as `{user, device}`.
+
+  Returns `nil` if the token isn't valid or not anymore.
+  """
+  def get_user_and_device(token) do
+    with {:ok, query} <- UserToken.verify_device_token_query(token),
+         %UserToken{} = device <- Repo.one(from t in query, preload: :user) do
+      touch_device(device)
+      {device.user, device}
+    else
+      _ -> nil
+    end
+  end
+
+  # Once an hour is precise enough, and saves a write on most requests
+  defp touch_device(device) do
+    Repo.update_all(
+      from(t in UserToken, where: t.id == ^device.id and t.last_used_at < ago(1, "hour")),
+      set: [last_used_at: DateTime.utc_now(:second)]
+    )
+  end
+
+  @doc """
+  Lists the devices the user is logged in on, the last one used first.
+  """
+  def list_devices(%User{id: user_id}) do
+    Repo.all(
+      from t in UserToken.active_devices_query(),
+        where: t.user_id == ^user_id,
+        order_by: [desc: t.last_used_at, desc: t.id]
+    )
+  end
+
+  @doc """
+  Logs out one of the user's devices. Succeeds if it already is.
+  """
+  def log_out_device(%User{id: user_id}, device_id) do
+    Repo.delete_all(from UserToken, where: [id: ^device_id, user_id: ^user_id, context: "device"])
+    :ok
+  end
+
   ## Token helper
+
+  # Changing the password deletes all tokens, but can't see one that is still to
+  # come. So this refuses if the password isn't the one that was checked. The
+  # lock makes a change that comes later wait until the token is there to delete.
+  defp insert_login_token(user, user_token) do
+    {:ok, inserted?} =
+      Repo.transact(fn ->
+        unchanged = from u in User, where: u.id == ^user.id, lock: "FOR SHARE"
+
+        if Repo.exists?(where(unchanged, hashed_password: ^user.hashed_password)) do
+          Repo.insert!(user_token)
+          {:ok, true}
+        else
+          {:ok, false}
+        end
+      end)
+
+    inserted?
+  end
 
   defp update_user_and_delete_all_tokens(changeset) do
     Repo.transact(fn ->

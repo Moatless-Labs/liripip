@@ -33,5 +33,7 @@ defmodule Liripip.Habits.HabitTest do
     assert changeset.(today).valid?
     assert changeset.(~D[2025-03-10]).valid?
     assert %{completed_on: ["can't be in the future"]} = errors_on(changeset.(~D[2026-03-11]))
+    # Before what the database can store
+    assert %{completed_on: ["is invalid"]} = errors_on(changeset.("-9999-01-01"))
   end
 end

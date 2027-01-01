@@ -1,6 +1,7 @@
 defmodule LiripipWeb.Router do
   use LiripipWeb, :router
 
+  import LiripipWeb.APIAuth
   import LiripipWeb.UserAuth
 
   pipeline :browser do
@@ -15,12 +16,33 @@ defmodule LiripipWeb.Router do
 
   pipeline :api do
     plug :accepts, ["json"]
+    plug :refuse_null_characters
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", LiripipWeb do
-  #   pipe_through :api
-  # end
+  # See docs/api.md. Apps in use depend on this version, so it can only get
+  # additions. Other changes need a new one.
+  scope "/api/v1", LiripipWeb.API do
+    pipe_through :api
+
+    get "/", ServerController, :show
+    post "/tokens", TokenController, :create
+
+    scope "/" do
+      pipe_through :require_device
+
+      delete "/tokens/current", TokenController, :delete
+
+      resources "/habits", HabitController, except: [:new, :edit]
+      post "/habits/:id/archive", HabitController, :archive
+      post "/habits/:id/restore", HabitController, :restore
+      post "/habits/:id/completions", CompletionController, :create
+      delete "/habits/:id/completions/:date", CompletionController, :delete
+      put "/sort", HabitController, :sort
+      get "/groups", GroupController, :index
+    end
+
+    match :*, "/*path", ServerController, :not_found
+  end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
   if Application.compile_env(:liripip, :dev_routes) do

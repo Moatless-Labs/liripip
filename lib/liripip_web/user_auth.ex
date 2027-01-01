@@ -35,10 +35,18 @@ defmodule LiripipWeb.UserAuth do
   def log_in_user(conn, user, params \\ %{}) do
     user_return_to = get_session(conn, :user_return_to)
 
-    conn
-    |> create_or_extend_session(user, params)
-    |> delete_session(:user_return_to)
-    |> redirect(to: user_return_to || signed_in_path(conn))
+    if token = Accounts.generate_user_session_token(user) do
+      conn
+      |> create_or_extend_session(user, token, params)
+      |> delete_session(:user_return_to)
+      |> redirect(to: user_return_to || signed_in_path(conn))
+    else
+      # The password changed after it was checked
+      conn
+      |> clear_flash()
+      |> put_flash(:error, "Invalid email or password")
+      |> redirect(to: ~p"/users/log-in")
+    end
   end
 
   @doc """
@@ -94,23 +102,24 @@ defmodule LiripipWeb.UserAuth do
   defp maybe_reissue_user_session_token(conn, user, token_inserted_at) do
     token_age = DateTime.diff(DateTime.utc_now(:second), token_inserted_at, :day)
 
-    if token_age >= @session_reissue_age_in_days do
-      create_or_extend_session(conn, user, %{})
+    # Without a new token the password just changed, which ended this session too
+    if token =
+         token_age >= @session_reissue_age_in_days && Accounts.generate_user_session_token(user) do
+      create_or_extend_session(conn, user, token, %{})
     else
       conn
     end
   end
 
-  # This function is the one responsible for creating session tokens
-  # and storing them safely in the session and cookies. It may be called
+  # This function is the one responsible for storing session tokens
+  # safely in the session and cookies. It may be called
   # either when logging in, during sudo mode, or to renew a session which
   # will soon expire.
   #
   # When the session is created, rather than extended, the renew_session
   # function will clear the session to avoid fixation attacks. See the
   # renew_session function to customize this behaviour.
-  defp create_or_extend_session(conn, user, params) do
-    token = Accounts.generate_user_session_token(user)
+  defp create_or_extend_session(conn, user, token, params) do
     remember_me = get_session(conn, :user_remember_me)
 
     conn

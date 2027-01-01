@@ -39,7 +39,10 @@ defmodule Liripip.Habits do
   """
   def today(%Scope{} = scope), do: local_date(DateTime.utc_now(), scope)
 
-  defp local_date(datetime, %Scope{user: user}),
+  @doc """
+  The date that a time falls on where the user is.
+  """
+  def local_date(datetime, %Scope{user: user}),
     do: datetime |> DateTime.shift_zone!(user.timezone) |> DateTime.to_date()
 
   @doc """
@@ -92,11 +95,14 @@ defmodule Liripip.Habits do
   Lists archived habits, the latest one to be archived first.
   """
   def list_archived_habits(%Scope{} = scope) do
+    today = today(scope)
+
     from([habit: h] in habits_query(scope),
       where: not is_nil(h.archived_at),
       order_by: [desc: h.archived_at, desc: h.id]
     )
     |> Repo.all()
+    |> Enum.map(&put_urgency(&1, today))
   end
 
   @doc """
@@ -118,6 +124,13 @@ defmodule Liripip.Habits do
   """
   def get_habit(%Scope{} = scope, id, today) do
     if habit = scope |> active_query() |> Repo.get(id), do: put_urgency(habit, today)
+  end
+
+  @doc """
+  Like `get_habit/3`, but also finds archived habits.
+  """
+  def get_active_or_archived_habit(%Scope{} = scope, id, today) do
+    if habit = scope |> habits_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
 
   defp active_query(scope),
@@ -398,6 +411,28 @@ defmodule Liripip.Habits do
   """
   def delete_completion(%Scope{} = scope, completion_id),
     do: do_delete_completion(scope, completion_id, false)
+
+  @doc """
+  Like `delete_completion/2`, for a day of a habit. Succeeds if nothing was
+  recorded on that day.
+  """
+  def delete_completion_on(%Scope{} = scope, %Habit{} = habit, date) do
+    authorize!(scope, habit)
+
+    with %Completion{id: id} <- Repo.get_by(Completion, habit_id: habit.id, completed_on: date),
+         {:error, reason} when reason != :not_found <- delete_completion(scope, id) do
+      {:error, reason}
+    else
+      _ -> :ok
+    end
+  end
+
+  @doc """
+  Whether completing a habit failed only because that day is already recorded.
+  """
+  def already_recorded?(%Ecto.Changeset{errors: errors}) do
+    match?([completed_on: {_, [{:constraint, :unique} | _]}], errors)
+  end
 
   @doc """
   Takes back a completion that was just recorded, also if the habit was archived
