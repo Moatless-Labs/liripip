@@ -47,10 +47,12 @@ defmodule Liripip.Habits.Schedule do
 
   @doc """
   The latest date that is settled, if only those from `start` on have to be and
-  it was done on the given days.
+  it was done on the given days. Earlier days don't count, because that could
+  silently skip the first date.
   """
   def settled(schedule, start, days) do
     days
+    |> Enum.reject(&Date.before?(&1, start))
     |> Enum.sort(Date)
     |> Enum.reduce(latest(schedule, Date.add(start, -1)), &settle(schedule, &2, &1))
   end

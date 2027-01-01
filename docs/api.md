@@ -224,7 +224,8 @@ the new one needs. An interval counts from `last_done_on`, which is only used he
 if the habit was never done, and is today without it. Changing to or from `once`
 is a `422`.
 
-A schedule that was changed starts again, without the dates before that day.
+A schedule starts on the day it is chosen or changed. Dates before that aren't
+due, and being done before that doesn't count for the dates to come.
 
 ### Delete a habit
 

@@ -97,9 +97,9 @@ defmodule Liripip.Habits.ScheduleTest do
       assert due_on([~D[2027-04-30]]) == ~D[2027-05-31]
     end
 
-    test "days from before the schedule don't count, unless for its first date" do
-      assert due_on([~D[2026-11-30], ~D[2026-12-30]]) == ~D[2027-01-31]
-      assert due_on([~D[2027-01-05]]) == ~D[2027-02-28]
+    test "days from before the schedule don't count, so the first date is never skipped" do
+      assert due_on([~D[2026-12-30], ~D[2027-01-05], ~D[2027-01-09]]) == ~D[2027-01-31]
+      assert due_on([~D[2027-01-10]]) == ~D[2027-02-28]
     end
   end
 
