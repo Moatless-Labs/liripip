@@ -389,8 +389,9 @@ defmodule LiripipWeb.HabitLive.Components do
           phx-debounce="150"
         />
         <div id="icons" class="icons">
-          <label class="icon-choice icon-choice-none">
+          <label id="icon-option-none" class="icon-choice icon-choice-none">
             <input
+              id="icon-radio-none"
               type="radio"
               name={@field.name}
               value=""
@@ -398,13 +399,17 @@ defmodule LiripipWeb.HabitLive.Components do
             />
             <span>No icon</span>
           </label>
+          <%!-- Without ids the browser would reuse one choice for another while
+          searching, but keep the value of the one that has the focus --%>
           <label
             :for={name <- @icons.names}
             :key={name}
+            id={"icon-option-#{name}"}
             class="icon-choice"
             title={words(name)}
           >
             <input
+              id={"icon-radio-#{name}"}
               type="radio"
               name={@field.name}
               value={name}

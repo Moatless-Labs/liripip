@@ -94,6 +94,14 @@ defmodule LiripipWeb.IconsTest do
     assert has_element?(lv, "#{choice("circle-question-mark")}[checked]")
   end
 
+  # The browser mixes up choices that it can't tell apart
+  test "have ids of their own", %{conn: conn} do
+    {:ok, lv, _html} = live(conn, ~p"/habits/new")
+    lv |> element("#icon-toggle") |> render_click()
+    search(lv, "search")
+    assert has_element?(lv, "#icon-option-search #icon-radio-search[value='search']")
+  end
+
   test "that don't exist are refused", %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/habits/new")
     params = %{name: "a", icon: "nope", interval_count: 1, interval_unit: "day"}
