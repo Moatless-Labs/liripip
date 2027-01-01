@@ -10,8 +10,9 @@ defmodule LiripipWeb.HabitLive.Components do
   @doc """
   A tile together with its details, which float next to it.
 
-  Hovering previews the details without letting them catch the pointer, so
-  they never get in the way of reaching another tile. Clicking pins them open.
+  Hovering previews the details. Only those with a description catch the pointer,
+  since the others would just get in the way of reaching another tile. Clicking
+  pins them open.
   """
   attr :habit, Liripip.Habits.Habit, required: true
   attr :pinned, :boolean, required: true
@@ -215,11 +216,11 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :text, :string, required: true
   attr :pinned, :boolean, required: true
 
-  # Without an address, links only look like links. Previews close when the focus
-  # leaves the tile, so it must not be able to move to a link in them.
+  # The keyboard skips links in a preview, which closes when the focus leaves the
+  # tile and would take the link with it. Enter opens the details to reach them.
   defp description(assigns) do
     ~H"""
-    <p class="habit-description" phx-no-format><%= for part <- Links.split(@text) do %><%= case part do %><% {:text, text} -> %>{text}<% {:link, url} -> %><a href={@pinned && url} target="_blank" rel="noopener noreferrer" class="underline">{url}</a><% end %><% end %></p>
+    <p class="habit-description" phx-no-format><%= for part <- Links.split(@text) do %><%= case part do %><% {:text, text} -> %>{text}<% {:link, url} -> %><a href={url} tabindex={!@pinned && "-1"} target="_blank" rel="noopener noreferrer" class="underline">{url}</a><% end %><% end %></p>
     """
   end
 

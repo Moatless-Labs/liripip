@@ -179,15 +179,16 @@ defmodule LiripipWeb.HabitLiveTest do
       refute has_element?(lv, ".habit-description")
     end
 
-    test "link addresses in the description once they are pinned", %{conn: conn, scope: scope} do
+    test "link addresses in the description", %{conn: conn, scope: scope} do
       text = "Book:\nhttps://salon.example.com/book?a=1&b=2. Not javascript:alert(1)"
       habit = habit_fixture(scope, description: text)
       {:ok, lv, _html} = live(conn, ~p"/")
       description = "#details-#{habit.id} .habit-description"
-      assert has_element?(lv, "#{description} a", "https://salon.example.com/book?a=1&b=2")
-      refute has_element?(lv, "#{description} a[href]")
-
+      # The mouse can click it in a preview, but the keyboard can't get there
+      assert has_element?(lv, "#{description} a[href][tabindex='-1']")
       lv |> element("#tile-#{habit.id}") |> render_click()
+      refute has_element?(lv, "#{description} a[tabindex]")
+
       link = "a[href='https://salon.example.com/book?a=1&b=2'][target='_blank']"
       assert has_element?(lv, "#{description} #{link}[rel='noopener noreferrer']")
 

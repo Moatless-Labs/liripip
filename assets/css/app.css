@@ -311,6 +311,26 @@ body {
   visibility: visible;
 }
 
+/* A description can have links to click and more to scroll to, so its preview
+   stays while the pointer is in it. Others let the pointer through to the tiles
+   they cover. */
+.tile:hover + .tile-details:has(.habit-description),
+.tile-details:hover {
+  pointer-events: auto;
+}
+
+.habits:not(:has(.is-pinned)) .tile-details:hover {
+  visibility: visible;
+}
+
+/* Bridges the gap on the way from the tile */
+.tile-details:has(.habit-description)::before {
+  content: "";
+  position: absolute;
+  inset: -0.25rem;
+  z-index: -1;
+}
+
 .is-pinned .tile-details {
   visibility: visible;
   pointer-events: auto;
@@ -321,8 +341,9 @@ body {
   outline-offset: 2px;
 }
 
-/* Scrolls on its own so that the buttons below stay in view. Not in a preview:
-   the keyboard can move to anything that scrolls, which would close it. */
+/* Scrolls on its own so that the buttons below stay in view. Not when only the
+   keyboard is on the tile: it can move to anything that scrolls, which would
+   close the preview. */
 .habit-description {
   max-height: 8.5rem;
   margin-top: 0.5rem;
@@ -331,7 +352,9 @@ body {
   overflow-wrap: anywhere;
 }
 
-.is-pinned .habit-description {
+.is-pinned .habit-description,
+.tile:hover + .tile-details .habit-description,
+.tile-details:hover .habit-description {
   overflow: hidden auto;
 }
 
