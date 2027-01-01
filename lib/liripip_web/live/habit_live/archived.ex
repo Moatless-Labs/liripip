@@ -35,7 +35,7 @@ defmodule LiripipWeb.HabitLive.Archived do
           </div>
           <div class="flex items-center gap-5">
             <.link
-              :if={habit.kind != :once}
+              :if={Format.statistics?(habit)}
               navigate={~p"/habits/#{habit}/statistics"}
               class="underline"
               aria-label={"Statistics of #{habit.name}"}
