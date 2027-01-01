@@ -41,22 +41,20 @@ defmodule Liripip.Habits.Statistics do
   # When it was due after it was done on `from`. Keeps track of what is settled,
   # so that the completions of a schedule are only gone through once.
   defp due_on(%{kind: :schedule} = schedule, from, to, days, state) do
+    # Days from before the schedule are judged as if it had begun with the first
+    start = if Date.before?(to, schedule.scheduled_on), do: hd(days), else: schedule.scheduled_on
+
     settled =
-      cond do
-        # There was no tile yet, so this only looks at the time before
-        Date.before?(to, schedule.scheduled_on) ->
-          Schedule.settled(schedule, from, [from])
+      case state do
+        {^schedule, ^start, settled} ->
+          Schedule.settle(schedule, settled, from)
 
-        match?({^schedule, _}, state) ->
-          Schedule.settle(schedule, elem(state, 1), from)
-
-        true ->
+        _ ->
           earlier = Enum.take_while(days, &Date.before?(&1, to))
-          Schedule.settled(schedule, schedule.scheduled_on, earlier)
+          Schedule.settled(schedule, start, earlier)
       end
 
-    known? = not Date.before?(to, schedule.scheduled_on)
-    {Schedule.next(schedule, settled), if(known?, do: {schedule, settled})}
+    {Schedule.next(schedule, settled), {schedule, start, settled}}
   end
 
   defp due_on(interval, from, _to, _days, _state), do: {Urgency.due_on(interval, from), nil}

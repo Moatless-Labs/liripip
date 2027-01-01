@@ -135,6 +135,8 @@ defmodule Liripip.Habits.ScheduleTest do
 
     test "cope with days from before the habit was added" do
       assert late([~D[2026-10-31], ~D[2026-11-30], ~D[2027-01-02], ~D[2027-01-31]]) == [0, 2, 0]
+      # November 3 was late for October, and doesn't count for November as well
+      assert late([~D[2026-09-30], ~D[2026-11-03], ~D[2026-12-20]]) == [3, 20]
     end
 
     test "use what applied on the day" do
