@@ -69,9 +69,15 @@ defmodule LiripipWeb.HabitLive.Components do
             />
             <.button class="btn mt-1">Record</.button>
           </.form>
-          <.history history={@history} />
+          <.history :if={@habit.kind != :once} history={@history} />
           <div class="mt-2 flex gap-5">
-            <.link navigate={~p"/habits/#{@habit}/statistics"} class="underline">Statistics</.link>
+            <.link
+              :if={@habit.kind != :once}
+              navigate={~p"/habits/#{@habit}/statistics"}
+              class="underline"
+            >
+              Statistics
+            </.link>
             <.link patch={~p"/habits/#{@habit}/edit"} class="underline">Edit</.link>
             <button
               type="button"
@@ -204,9 +210,7 @@ defmodule LiripipWeb.HabitLive.Components do
       <dt>Repeat</dt>
       <dd>{Format.interval(@habit)}</dd>
       <dt>Last done</dt>
-      <dd>
-        {Format.date(@habit.last_completed_on)} ({Format.days_ago(@habit.urgency.days_since)})
-      </dd>
+      <dd>{Format.last_done(@habit)}</dd>
       <dt>Due</dt>
       <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
     </dl>
@@ -284,19 +288,30 @@ defmodule LiripipWeb.HabitLive.Components do
   attr :groups, :list, required: true
   attr :new_group?, :boolean, required: true, doc: "whether to ask for the name of a new group"
   attr :icons, :map, required: true, doc: "the icons to choose from, when open"
+  attr :today, Date, required: true
 
   def habit_fields(assigns) do
+    assigns = assign(assigns, once?: once?(assigns.form))
+
     ~H"""
     <.input
       field={@form[:name]}
-      label="What do you want to keep up with?"
-      placeholder="Call mom"
+      label={if(@once?, do: "What do you need to do?", else: "What do you want to keep up with?")}
+      placeholder={if(@once?, do: "Renew the passport", else: "Call mom")}
       autocomplete="off"
       maxlength="100"
       required
       phx-mounted={JS.focus()}
     />
-    <fieldset>
+    <.input
+      :if={@once?}
+      field={@form[:due_on]}
+      type="date"
+      label="When is it due?"
+      min={@form.data.added_on || @today}
+      required
+    />
+    <fieldset :if={!@once?}>
       <legend class="label">How often, at least?</legend>
       <div class="grid grid-cols-[6rem_1fr] gap-2">
         <.input
@@ -340,6 +355,38 @@ defmodule LiripipWeb.HabitLive.Components do
       label="Description (optional)"
       rows="3"
     />
+    """
+  end
+
+  @doc """
+  Whether the form is for something to do once.
+  """
+  def once?(form), do: to_string(form[:kind].value) == "once"
+
+  @doc """
+  The choice between the kinds of habits, for a new one.
+  """
+  attr :field, Phoenix.HTML.FormField, required: true
+
+  def kind_field(assigns) do
+    ~H"""
+    <fieldset id="kind" class="mb-3 flex flex-wrap gap-x-6 gap-y-2">
+      <legend class="label mb-1">Does it repeat?</legend>
+      <label
+        :for={{kind, text} <- [interval: "Repeats after I do it", once: "Once, by a date"]}
+        class="flex cursor-pointer items-center gap-2"
+      >
+        <input
+          id={"kind-#{kind}"}
+          type="radio"
+          name={@field.name}
+          value={kind}
+          checked={to_string(@field.value) == to_string(kind)}
+          class="radio"
+        />
+        {text}
+      </label>
+    </fieldset>
     """
   end
 

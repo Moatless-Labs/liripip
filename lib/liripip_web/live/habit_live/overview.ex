@@ -17,7 +17,8 @@ defmodule LiripipWeb.HabitLive.Overview do
       <.header>Statistics</.header>
 
       <p :if={!@any_repeating?} id="no-statistics" class="text-xl">
-        There is nothing to count yet. Add a habit, and this page shows how it goes.
+        There is nothing to count yet. Add a habit that repeats, and this page shows how it
+        goes.
       </p>
 
       <section :if={@any_repeating?} aria-labelledby="months-title">

@@ -31,10 +31,11 @@ defmodule LiripipWeb.HabitLive.Archived do
         >
           <div class="min-w-48 flex-1">
             <h2 class="text-xl font-bold leading-tight wrap-anywhere" phx-no-format><.habit_icon name={habit.icon} />{habit.name}</h2>
-            <p>{Format.interval(habit)}, last done {Format.date(habit.last_completed_on)}</p>
+            <p>{Format.summary(habit)}</p>
           </div>
           <div class="flex items-center gap-5">
             <.link
+              :if={habit.kind != :once}
               navigate={~p"/habits/#{habit}/statistics"}
               class="underline"
               aria-label={"Statistics of #{habit.name}"}
