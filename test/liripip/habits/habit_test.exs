@@ -26,6 +26,20 @@ defmodule Liripip.Habits.HabitTest do
     end
   end
 
+  test "a description is optional, and keeps its lines" do
+    change = &Habit.changeset(%Habit{description: "Old"}, Map.put(@valid, :description, &1))
+    described = &Ecto.Changeset.get_field(change.(&1), :description)
+
+    assert described.(" Ask for Sam.\r\n\r\nNot Kim. \r\n") == "Ask for Sam.\n\nNot Kim."
+    for empty <- [nil, "", " \r\n "], do: assert(described.(empty) == nil)
+
+    # Line breaks count once, as people would count them
+    assert change.(String.duplicate("a\r\n", 999) <> "aa").valid?
+
+    assert %{description: ["should be at most 2000 character(s)"]} =
+             errors_on(change.(String.duplicate("a", 2001)))
+  end
+
   test "completions can be today or earlier, but not in the future" do
     today = ~D[2026-03-10]
     changeset = &Completion.changeset(%Completion{}, %{completed_on: &1}, today)

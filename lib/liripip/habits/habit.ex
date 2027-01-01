@@ -9,6 +9,8 @@ defmodule Liripip.Habits.Habit do
 
   schema "habits" do
     field :name, :string
+    # Plain text, or nil
+    field :description, :string
     field :interval_count, :integer
     field :interval_unit, Ecto.Enum, values: [:day, :week, :month, :year]
     # Set while the habit is put away
@@ -30,10 +32,19 @@ defmodule Liripip.Habits.Habit do
   @doc false
   def changeset(habit, attrs) do
     habit
-    |> cast(attrs, [:name, :interval_count, :interval_unit, :group_id, :new_group_name])
+    |> cast(attrs, [
+      :name,
+      :description,
+      :interval_count,
+      :interval_unit,
+      :group_id,
+      :new_group_name
+    ])
     |> update_change(:name, &(&1 && String.trim(&1)))
     |> validate_required([:name, :interval_count, :interval_unit])
     |> validate_length(:name, max: 100)
+    |> update_change(:description, &clean_description/1)
+    |> validate_length(:description, max: 2000)
     |> validate_number(:interval_count, greater_than: 0, less_than: 1000)
     |> validate_new_group_name()
     # The database can't look for larger ids, or for very negative ones
@@ -44,6 +55,11 @@ defmodule Liripip.Habits.Habit do
     )
     |> foreign_key_constraint(:group_id, message: "This group was deleted.")
   end
+
+  defp clean_description(nil), do: nil
+
+  # Forms send two characters for a line break, which would count twice
+  defp clean_description(text), do: text |> String.replace("\r\n", "\n") |> String.trim()
 
   # Sending the field at all means that a new group is wanted
   defp validate_new_group_name(%{params: %{"new_group_name" => _}} = changeset),

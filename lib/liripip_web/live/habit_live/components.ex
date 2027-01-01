@@ -5,12 +5,13 @@ defmodule LiripipWeb.HabitLive.Components do
   use LiripipWeb, :html
 
   alias LiripipWeb.HabitLive.{Format, TileColor}
+  alias LiripipWeb.Links
 
   @doc """
   A tile together with its details, which float next to it.
 
-  Hovering previews the details without letting them catch the pointer, so
-  they never get in the way of reaching another tile. Clicking pins them open.
+  Hovering previews the details, for as long as the pointer is on the tile or in
+  them. Clicking pins them open.
   """
   attr :habit, Liripip.Habits.Habit, required: true
   attr :pinned, :boolean, required: true
@@ -45,7 +46,7 @@ defmodule LiripipWeb.HabitLive.Components do
         }
         phx-key="Escape"
       >
-        <.details habit={@habit} />
+        <.details habit={@habit} pinned={@pinned} />
         <p :if={!@pinned} class="mt-2">Double-click to mark as done today.</p>
         <div :if={@pinned} class="mt-3">
           <.button phx-click={JS.push("complete", value: %{id: @habit.id})} variant="primary">
@@ -192,10 +193,12 @@ defmodule LiripipWeb.HabitLive.Components do
   end
 
   attr :habit, Liripip.Habits.Habit, required: true
+  attr :pinned, :boolean, required: true
 
   defp details(assigns) do
     ~H"""
     <p class="text-xl font-bold leading-tight wrap-anywhere">{@habit.name}</p>
+    <.description :if={@habit.description} text={@habit.description} pinned={@pinned} />
     <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4">
       <dt>Repeat</dt>
       <dd>{Format.interval(@habit)}</dd>
@@ -206,6 +209,17 @@ defmodule LiripipWeb.HabitLive.Components do
       <dt>Due</dt>
       <dd>{Format.date(@habit.urgency.due_on)} ({Format.time_left(@habit.urgency)})</dd>
     </dl>
+    """
+  end
+
+  attr :text, :string, required: true
+  attr :pinned, :boolean, required: true
+
+  # The keyboard skips links in a preview, which closes when the focus leaves the
+  # tile and would take the link with it. Enter opens the details to reach them.
+  defp description(assigns) do
+    ~H"""
+    <p class="habit-description" phx-no-format><%= for part <- Links.split(@text) do %><%= case part do %><% {:text, text} -> %>{text}<% {:link, url} -> %><a href={url} tabindex={!@pinned && "-1"} target="_blank" rel="noopener noreferrer" class="underline">{url}</a><% end %><% end %></p>
     """
   end
 
@@ -250,6 +264,7 @@ defmodule LiripipWeb.HabitLive.Components do
   @doc """
   The fields shared by the forms for new and existing habits.
   """
+  # The description has no maxlength, because that silently cuts off what is pasted
   attr :form, Phoenix.HTML.Form, required: true
   attr :groups, :list, required: true
   attr :new_group?, :boolean, required: true, doc: "whether to ask for the name of a new group"
@@ -301,6 +316,12 @@ defmodule LiripipWeb.HabitLive.Components do
       autocomplete="off"
       maxlength="50"
       required
+    />
+    <.input
+      field={@form[:description]}
+      type="textarea"
+      label="Description (optional)"
+      rows="3"
     />
     """
   end
