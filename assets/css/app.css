@@ -311,10 +311,8 @@ body {
   visibility: visible;
 }
 
-/* A description can have links to click and more to scroll to, so its preview
-   stays while the pointer is in it. Others let the pointer through to the tiles
-   they cover. */
-.tile:hover + .tile-details:has(.habit-description),
+/* A preview stays while the pointer is in it, to click links and to scroll */
+.tile:hover + .tile-details,
 .tile-details:hover {
   pointer-events: auto;
 }
@@ -324,7 +322,7 @@ body {
 }
 
 /* Bridges the gap on the way from the tile */
-.tile-details:has(.habit-description)::before {
+.tile-details::before {
   content: "";
   position: absolute;
   inset: -0.25rem;

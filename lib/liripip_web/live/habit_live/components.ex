@@ -10,9 +10,8 @@ defmodule LiripipWeb.HabitLive.Components do
   @doc """
   A tile together with its details, which float next to it.
 
-  Hovering previews the details. Only those with a description catch the pointer,
-  since the others would just get in the way of reaching another tile. Clicking
-  pins them open.
+  Hovering previews the details, for as long as the pointer is on the tile or in
+  them. Clicking pins them open.
   """
   attr :habit, Liripip.Habits.Habit, required: true
   attr :pinned, :boolean, required: true
