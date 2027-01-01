@@ -17,6 +17,7 @@ defmodule LiripipWeb.API.HabitJSON do
       name: habit.name,
       description: habit.description,
       icon: Icon.newest_name(habit.icon),
+      type: habit.kind,
       interval_count: habit.interval_count,
       interval_unit: habit.interval_unit,
       group_id: habit.group_id,

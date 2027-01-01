@@ -14,9 +14,11 @@ defmodule LiripipWeb.API.HabitController do
     sort = Habits.get_sort(scope)
 
     habits =
-      if params["archived"] == "true",
-        do: Habits.list_archived_habits(scope),
-        else: Habits.list_habits(scope, today, sort)
+      cond do
+        params["archived"] == "true" -> Habits.list_archived_habits(scope)
+        params["done"] == "true" -> Habits.list_done_habits(scope)
+        true -> Habits.list_habits(scope, today, sort)
+      end
 
     render(conn, :index, habits: habits, today: today, sort: sort)
   end

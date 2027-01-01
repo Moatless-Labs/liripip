@@ -7,7 +7,7 @@ defmodule LiripipWeb.API.FallbackController do
   alias LiripipWeb.Wait
 
   # What the API calls some of the fields, see `LiripipWeb.API.HabitJSON`
-  @names %{last_completed_on: :last_done_on, completed_on: :done_on}
+  @names %{kind: :type, last_completed_on: :last_done_on, completed_on: :done_on}
 
   def call(conn, {:error, %Ecto.Changeset{} = changeset}) do
     errors =
@@ -32,6 +32,9 @@ defmodule LiripipWeb.API.FallbackController do
 
   def call(conn, {:error, :only_completion}),
     do: respond(conn, :conflict, "The only completion of a habit can't be removed.")
+
+  def call(conn, {:error, :already_done}),
+    do: respond(conn, :conflict, "This was already done on another day.")
 
   def call(conn, {:error, :not_found}), do: respond(conn, :not_found, "Not Found")
 

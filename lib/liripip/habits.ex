@@ -46,14 +46,15 @@ defmodule Liripip.Habits do
     do: datetime |> DateTime.shift_zone!(user.timezone) |> DateTime.to_date()
 
   @doc """
-  Lists habits with their urgency on the given day, leaving out archived ones.
+  Lists habits with their urgency on the given day, leaving out archived and
+  finished ones.
 
   They can be sorted by:
 
     * `:urgency` - the largest share of the interval passed first
     * `:due_date` - the earliest first
     * `:name` - from A to Z, ignoring case
-    * `:last_done` - the longest ago first
+    * `:last_done` - the longest ago first, after those that were never done
   """
   def list_habits(%Scope{} = scope, today, sort \\ :urgency) do
     scope
@@ -66,6 +67,7 @@ defmodule Liripip.Habits do
   defp sort_key(_habit, :urgency), do: nil
   defp sort_key(habit, :due_date), do: habit.urgency.days_left
   defp sort_key(habit, :name), do: String.downcase(habit.name)
+  defp sort_key(%{last_completed_on: nil}, :last_done), do: 0
   defp sort_key(habit, :last_done), do: Date.to_gregorian_days(habit.last_completed_on)
 
   # Also breaks ties in the other orders. Ends with the id, so that no two
@@ -106,10 +108,27 @@ defmodule Liripip.Habits do
   end
 
   @doc """
-  Whether the user has any habits, archived or not.
+  Lists finished one-off items, the latest one to be done first. Archived ones
+  are in the archive instead.
   """
-  def any_habits?(%Scope{user: user}),
-    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id)
+  def list_done_habits(%Scope{} = scope) do
+    today = today(scope)
+
+    from([latest: c, habit: h] in done_query(scope), order_by: [desc: c.completed_on, desc: h.id])
+    |> Repo.all()
+    |> Enum.map(&put_urgency(&1, today))
+  end
+
+  @doc """
+  Whether the user has any finished one-off items outside the archive.
+  """
+  def any_done?(%Scope{} = scope), do: scope |> done_query() |> Repo.exists?()
+
+  @doc """
+  Whether the user has any habits that repeat, archived or not.
+  """
+  def any_repeating?(%Scope{user: user}),
+    do: Repo.exists?(from h in Habit, where: h.user_id == ^user.id and h.kind != :once)
 
   @doc """
   Whether the user has any archived habits.
@@ -120,21 +139,29 @@ defmodule Liripip.Habits do
   @doc """
   Gets one habit with its urgency on the given day.
 
-  Returns `nil` if it does not exist, is archived, or belongs to someone else.
+  Returns `nil` if it does not exist, is archived or finished, or belongs to
+  someone else.
   """
   def get_habit(%Scope{} = scope, id, today) do
     if habit = scope |> active_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
 
   @doc """
-  Like `get_habit/3`, but also finds archived habits.
+  Like `get_habit/3`, but also finds archived and finished habits.
   """
-  def get_active_or_archived_habit(%Scope{} = scope, id, today) do
+  def get_any_habit(%Scope{} = scope, id, today) do
     if habit = scope |> habits_query() |> Repo.get(id), do: put_urgency(habit, today)
   end
 
-  defp active_query(scope),
-    do: from([habit: h] in habits_query(scope), where: is_nil(h.archived_at))
+  defp active_query(scope) do
+    from [habit: h, latest: c] in habits_query(scope),
+      where: is_nil(h.archived_at) and (h.kind != :once or is_nil(c.completed_on))
+  end
+
+  defp done_query(scope) do
+    from [habit: h, latest: c] in habits_query(scope),
+      where: is_nil(h.archived_at) and h.kind == :once and not is_nil(c.completed_on)
+  end
 
   defp habits_query(scope) do
     latest =
@@ -146,6 +173,7 @@ defmodule Liripip.Habits do
       as: :habit,
       where: h.user_id == ^scope.user.id,
       inner_lateral_join: c in subquery(latest),
+      as: :latest,
       on: true,
       select_merge: %{last_completed_on: c.completed_on}
   end
@@ -153,18 +181,26 @@ defmodule Liripip.Habits do
   defp put_urgency(habit, today), do: %{habit | urgency: Urgency.new(habit, today)}
 
   @doc """
-  Creates a habit along with its first completion, `last_completed_on`.
+  Creates a habit. One that repeats gets its first completion along with it,
+  `last_completed_on`.
 
   It can be put in a group with `group_id`, or in a new one with
   `new_group_name`, which takes precedence.
   """
   def create_habit(%Scope{} = scope, attrs) do
-    changeset = change_new_habit(scope, attrs)
-    last_completed_on = Ecto.Changeset.get_field(changeset, :last_completed_on)
-
-    changeset
-    |> Ecto.Changeset.put_assoc(:completions, [%Completion{completed_on: last_completed_on}])
+    scope
+    |> change_new_habit(attrs)
+    |> put_first_completion()
     |> save_in_group(scope, &Repo.insert/1)
+  end
+
+  defp put_first_completion(changeset) do
+    if Ecto.Changeset.get_field(changeset, :kind) == :once do
+      changeset
+    else
+      last = Ecto.Changeset.get_field(changeset, :last_completed_on)
+      Ecto.Changeset.put_assoc(changeset, :completions, [%Completion{completed_on: last}])
+    end
   end
 
   # Together, so that a new group doesn't stay behind if the habit can't be saved
@@ -194,7 +230,8 @@ defmodule Liripip.Habits do
   defp put_group(changeset, _scope), do: changeset
 
   @doc """
-  A changeset for the new habit form. The habit counts as done today by default.
+  A changeset for the new habit form. A habit that repeats counts as done today
+  by default.
   """
   def change_new_habit(%Scope{} = scope, attrs \\ %{}) do
     today = today(scope)
@@ -207,7 +244,7 @@ defmodule Liripip.Habits do
   end
 
   @doc """
-  Updates the name, interval or group of a habit. See `create_habit/2` for groups.
+  Updates the name, interval or due date, or group of a habit. See `create_habit/2` for groups.
 
   Remembers the interval it had before, if that changes.
   """
@@ -302,6 +339,8 @@ defmodule Liripip.Habits do
   end
 
   defp remember_archive_period(_scope, %Habit{archived_at: nil}), do: nil
+  # Only statistics need it
+  defp remember_archive_period(_scope, %Habit{kind: :once}), do: nil
 
   defp remember_archive_period(scope, habit) do
     today = today(scope)
@@ -335,12 +374,13 @@ defmodule Liripip.Habits do
   Records that a habit was done, today unless `completed_on` is given.
 
   Recording an older day than the latest one only adds to the history. Returns
-  `{:error, :not_found}` if the habit was archived or no longer exists.
+  `{:error, :not_found}` if the habit was archived or no longer exists, and
+  `{:error, :already_done}` for something to do once that was done on another day.
   """
   def complete_habit(%Scope{} = scope, %Habit{} = habit, attrs \\ nil) do
     authorize!(scope, habit)
     active = from h in Habit, where: h.id == ^habit.id and is_nil(h.archived_at)
-    insert_completion(scope, active, habit, attrs || %{completed_on: today(scope)})
+    insert_completion(scope, active, attrs || %{completed_on: today(scope)})
   end
 
   @doc """
@@ -351,28 +391,50 @@ defmodule Liripip.Habits do
   """
   def undo_delete_completion(%Scope{} = scope, %Completion{} = completion) do
     any = from h in Habit, where: h.id == ^completion.habit_id and h.user_id == ^scope.user.id
-    habit = %Habit{id: completion.habit_id}
     attrs = %{completed_on: completion.completed_on}
 
     # Another tab may have recorded the same day again, which is just as good
-    insert_completion(scope, any, habit, attrs,
+    insert_completion(scope, any, attrs,
       on_conflict: :nothing,
       conflict_target: [:habit_id, :completed_on]
     )
   end
 
-  defp insert_completion(scope, habit_query, habit, attrs, opts \\ []) do
+  defp insert_completion(scope, habit_query, attrs, opts \\ []) do
     Repo.transact(fn ->
-      # Locked, so that it can't be archived or deleted in the meantime
-      if Repo.exists?(lock(habit_query, "FOR SHARE")) do
-        %Completion{habit_id: habit.id}
-        |> Completion.changeset(attrs, today(scope))
-        |> Repo.insert(opts)
+      # Locked, so that it can't be archived, deleted or finished in the meantime
+      if habit = Repo.one(lock(habit_query, "FOR UPDATE")) do
+        changeset =
+          Completion.changeset(%Completion{habit_id: habit.id}, attrs, today(scope))
+
+        if changeset.valid? and done_on_other_day?(habit, changeset.changes.completed_on),
+          do: {:error, :already_done},
+          else: Repo.insert(changeset, opts)
       else
         {:error, :not_found}
       end
     end)
     |> tap_ok(scope)
+  end
+
+  defp done_on_other_day?(%Habit{kind: :once, id: id}, date),
+    do: Repo.exists?(from c in Completion, where: c.habit_id == ^id and c.completed_on != ^date)
+
+  defp done_on_other_day?(_repeating, _date), do: false
+
+  @doc """
+  Takes back that a one-off item was done, so that it is due again.
+
+  Returns `{:error, :not_found}` if it isn't done or no longer exists, and
+  `{:error, :archived}` if it is archived.
+  """
+  def reopen_habit(%Scope{} = scope, %Habit{kind: :once} = habit) do
+    authorize!(scope, habit)
+
+    case Repo.get_by(Completion, habit_id: habit.id) do
+      nil -> {:error, :not_found}
+      completion -> delete_completion(scope, completion.id)
+    end
   end
 
   @doc """
@@ -405,8 +467,8 @@ defmodule Liripip.Habits do
   @doc """
   Deletes a completion that was recorded by mistake, and returns it.
 
-  The only completion of a habit can't be deleted, since the due date would
-  have nothing to count from. Returns `{:error, :archived}` if the habit is
+  The only completion of a habit that repeats can't be deleted, since the due date
+  would have nothing to count from. Returns `{:error, :archived}` if the habit is
   archived.
   """
   def delete_completion(%Scope{} = scope, completion_id),
@@ -463,6 +525,8 @@ defmodule Liripip.Habits do
     |> tap_ok(scope)
   end
 
+  defp only_completion?(%Completion{habit: %{kind: :once}}), do: false
+
   defp only_completion?(%Completion{habit_id: habit_id}),
     do: Repo.aggregate(from(c in Completion, where: c.habit_id == ^habit_id), :count) == 1
 
@@ -471,11 +535,12 @@ defmodule Liripip.Habits do
 
   Returns the habit, its gaps with the latest first, their summary, and the day
   of the first completion. See `Liripip.Habits.Statistics` for what they mean.
-  Returns `nil` if the habit does not exist or belongs to someone else.
+  Returns `nil` if the habit does not exist, doesn't repeat, or belongs to someone
+  else.
   """
   def get_statistics(%Scope{} = scope, id, today) do
-    # Every habit has a completion, unless it was deleted a moment ago
-    with %Habit{} = habit <- scope |> habits_query() |> Repo.get(id),
+    # Each of these has a completion, unless it was deleted a moment ago
+    with %Habit{kind: kind} = habit when kind != :once <- scope |> habits_query() |> Repo.get(id),
          [{gaps, _periods, [_ | _] = days}] <- load_gaps([habit]) do
       %{
         habit: put_urgency(habit, today),
@@ -511,8 +576,8 @@ defmodule Liripip.Habits do
   @months_in_overview 12
 
   @doc """
-  Counts all completions in each of the last twelve months, oldest first, as
-  `{first_day_of_month, count}`. Includes archived habits.
+  Counts the completions of habits that repeat in each of the last twelve months,
+  oldest first, as `{first_day_of_month, count}`. Includes archived habits.
   """
   def count_completions_by_month(%Scope{} = scope, today) do
     this_month = Date.beginning_of_month(today)
@@ -521,7 +586,8 @@ defmodule Liripip.Habits do
     counts =
       from(c in Completion,
         join: h in assoc(c, :habit),
-        where: h.user_id == ^scope.user.id and c.completed_on >= ^hd(months),
+        where: h.user_id == ^scope.user.id and h.kind != :once,
+        where: c.completed_on >= ^hd(months),
         group_by: selected_as(:month),
         select:
           {selected_as(type(fragment("date_trunc('month', ?)", c.completed_on), :date), :month),
@@ -544,7 +610,7 @@ defmodule Liripip.Habits do
   three gaps, so that a single slip doesn't put it at the top.
   """
   def list_neglected_habits(%Scope{} = scope, today) do
-    habits = list_habits(scope, today)
+    habits = scope |> list_habits(today) |> Enum.reject(&(&1.kind == :once))
 
     habits
     |> Enum.zip_with(load_gaps(habits), fn habit, {gaps, periods, _days} ->
@@ -565,10 +631,19 @@ defmodule Liripip.Habits do
 
   @doc """
   Lists the user's groups in the order they chose, with their numbers of habits.
+  Finished one-off items don't count, unless they are archived.
   """
-  def list_groups(%Scope{} = scope) do
+  def list_groups(%Scope{user: user} = scope) do
+    completions = from c in Completion, where: c.habit_id == parent_as(:habit).id
+
+    habits =
+      from h in Habit,
+        as: :habit,
+        where: h.user_id == ^user.id,
+        where: h.kind != :once or not is_nil(h.archived_at) or not exists(completions)
+
     from([g] in groups_query(scope),
-      left_join: h in Habit,
+      left_join: h in subquery(habits),
       on: h.group_id == g.id,
       group_by: g.id,
       select_merge: %{habit_count: count(h.id), archived_count: count(h.archived_at)}

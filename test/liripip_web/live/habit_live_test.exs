@@ -450,7 +450,7 @@ defmodule LiripipWeb.HabitLiveTest do
       lv |> element("#details-#{habit.id} button", "Archive") |> render_click()
       render_patch(lv, ~p"/habits/#{habit}/edit")
       assert_patch(lv, ~p"/")
-      assert render(lv) =~ "This habit was archived or deleted."
+      assert render(lv) =~ "This is no longer among your habits."
       refute has_element?(lv, "#habit-form")
       assert has_element?(lv, "#undo", "Archived: Call mom")
     end
@@ -471,7 +471,7 @@ defmodule LiripipWeb.HabitLiveTest do
       {:ok, _} = Habits.archive_habit(scope, habit)
 
       assert render_click(lv, "remove_completion", %{"id" => completion.id}) =~
-               "This habit was archived or deleted."
+               "This is no longer among your habits."
 
       assert Liripip.Repo.reload(completion)
     end
@@ -488,7 +488,7 @@ defmodule LiripipWeb.HabitLiveTest do
       {:ok, _} = Habits.delete_habit(scope, habit)
 
       assert render_click(lv, "archive", %{"id" => habit.id}) =~
-               "This habit was archived or deleted."
+               "This is no longer among your habits."
     end
 
     test "a page that is behind can't mark an archived habit as done", context do
@@ -503,7 +503,7 @@ defmodule LiripipWeb.HabitLiveTest do
       end)
 
       assert render_click(lv, "complete", %{"id" => habit.id}) =~
-               "This habit was archived or deleted."
+               "This is no longer among your habits."
 
       refute has_element?(lv, "#undo")
     end
@@ -512,7 +512,7 @@ defmodule LiripipWeb.HabitLiveTest do
       theirs = habit_fixture(user_scope_fixture())
 
       {:ok, lv2, html} = conn |> live(~p"/habits/#{theirs}/edit") |> follow_redirect(conn, ~p"/")
-      assert html =~ "This habit was archived or deleted."
+      assert html =~ "This is no longer among your habits."
       refute has_element?(lv2, "#habit-form")
 
       render_click(lv, "delete", %{"id" => theirs.id})

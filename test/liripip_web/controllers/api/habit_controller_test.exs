@@ -46,6 +46,7 @@ defmodule LiripipWeb.API.HabitControllerTest do
              "name" => "Late",
              "description" => nil,
              "icon" => nil,
+             "type" => "interval",
              "interval_count" => 10,
              "interval_unit" => "day",
              "group_id" => group.id,
@@ -211,5 +212,37 @@ defmodule LiripipWeb.API.HabitControllerTest do
     Habits.subscribe(scope)
     conn |> patch(~p"/api/v1/habits/#{habit}", %{name: "Renamed"}) |> data()
     assert_receive :habits_changed
+  end
+
+  test "things to do once have a due date of their own", %{conn: conn, scope: scope} do
+    today = Habits.today(scope)
+    due_on = today |> Date.add(10) |> Date.to_iso8601()
+    create = &post(conn, ~p"/api/v1/habits", &1)
+
+    assert errors(create.(%{type: "twice", name: "A"}), 422)["type"] == ["is invalid"]
+    assert errors(create.(%{type: "once", name: "A"}), 422) == %{"due_on" => ["can't be blank"]}
+
+    assert %{"id" => id, "due_on" => ^due_on, "last_done_on" => nil, "progress" => +0.0} =
+             habit = data(create.(%{type: "once", name: "Renew", due_on: due_on}), 201)
+
+    assert %{"type" => "once", "interval_count" => nil, "interval_unit" => nil} = habit
+
+    # Sending back what isn't changed, or doesn't belong to it, does nothing
+    later = today |> Date.add(20) |> Date.to_iso8601()
+    changes = %{habit | "due_on" => later, "type" => "interval", "interval_count" => 3}
+    changed = conn |> patch(~p"/api/v1/habits/#{id}", changes) |> data()
+    assert %{"due_on" => ^later, "type" => "once", "interval_count" => nil} = changed
+
+    done = &post(conn, ~p"/api/v1/habits/#{id}/completions", %{done_on: &1})
+    assert %{"progress" => +0.0} = data(done.(today), 201)
+    assert data(done.(today), 200)
+    assert errors(done.(Date.add(today, -1)), 409)["detail"]
+    assert conn |> get(~p"/api/v1/habits") |> names() == []
+    assert conn |> get(~p"/api/v1/habits?done=true") |> names() == ["Renew"]
+
+    undo = delete(conn, ~p"/api/v1/habits/#{id}/completions/#{Date.to_iso8601(today)}")
+    assert data(undo)["last_done_on"] == nil
+    assert conn |> get(~p"/api/v1/habits") |> names() == ["Renew"]
+    assert conn |> get(~p"/api/v1/habits?done=true") |> names() == []
   end
 end

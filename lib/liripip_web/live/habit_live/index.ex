@@ -13,6 +13,8 @@ defmodule LiripipWeb.HabitLive.Index do
   @history_step 20
   # How many more icons each "Show more" adds
   @icon_step 64
+  # A starting point, so that only the name has to be filled in
+  @new_habit %{"interval_count" => "1", "interval_unit" => "month"}
 
   @impl true
   def render(assigns) do
@@ -111,7 +113,10 @@ defmodule LiripipWeb.HabitLive.Index do
         }
       </script>
 
-      <p :if={@habits != [] or @groups != [] or @any_archived?} class="mt-6 flex gap-5">
+      <p
+        :if={@habits != [] or @groups != [] or @any_done? or @any_archived?}
+        class="mt-6 flex flex-wrap gap-x-5"
+      >
         <.link
           :if={@habits != [] or @any_archived?}
           id="statistics-link"
@@ -122,6 +127,9 @@ defmodule LiripipWeb.HabitLive.Index do
         </.link>
         <.link :if={@groups != []} id="groups-link" navigate={~p"/groups"} class="underline">
           Groups
+        </.link>
+        <.link :if={@any_done?} id="done-link" navigate={~p"/habits/done"} class="underline">
+          Done
         </.link>
         <.link
           :if={@any_archived?}
@@ -137,21 +145,42 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} icons={@icons} />
+          <.kind_field field={@form[:kind]} />
+          <.habit_fields
+            form={@form}
+            groups={@groups}
+            new_group?={@new_group?}
+            icons={@icons}
+            today={@today}
+          />
           <.input
+            :if={!once?(@form)}
             field={@form[:last_completed_on]}
             type="date"
             label="When did you last do it?"
             max={@today}
             required
           />
-          <.button variant="primary" phx-disable-with="Adding...">Add habit</.button>
+          <.button variant="primary" phx-disable-with="Adding...">
+            {if(once?(@form), do: "Add item", else: "Add habit")}
+          </.button>
         </.form>
       </.dialog>
 
-      <.dialog :if={@live_action == :edit} id="habit-dialog" title="Edit habit" close={~p"/"}>
+      <.dialog
+        :if={@live_action == :edit}
+        id="habit-dialog"
+        title={if(@habit.kind == :once, do: "Edit item", else: "Edit habit")}
+        close={~p"/"}
+      >
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} icons={@icons} />
+          <.habit_fields
+            form={@form}
+            groups={@groups}
+            new_group?={@new_group?}
+            icons={@icons}
+            today={@today}
+          />
           <.button variant="primary" phx-disable-with="Saving...">Save changes</.button>
         </.form>
       </.dialog>
@@ -193,15 +222,14 @@ defmodule LiripipWeb.HabitLive.Index do
       form = scope |> Habits.change_habit(habit) |> to_form()
       assign(socket, form: form, habit: habit, pinned_id: nil)
     else
-      # The browser's Back button leads here after a habit was edited and archived
+      # The browser's Back button leads here after a habit was edited and then
+      # archived or finished
       socket |> put_not_found() |> push_patch(to: ~p"/")
     end
   end
 
   defp apply_action(socket, :new, _params) do
-    # A starting point, so that only the name has to be filled in
-    params = %{"interval_count" => "1", "interval_unit" => "month"}
-    changeset = Habits.change_new_habit(socket.assigns.current_scope, params)
+    changeset = Habits.change_new_habit(socket.assigns.current_scope, @new_habit)
     assign(socket, form: to_form(changeset), habit: nil, pinned_id: nil)
   end
 
@@ -309,7 +337,8 @@ defmodule LiripipWeb.HabitLive.Index do
 
     changeset =
       case socket.assigns.habit do
-        nil -> Habits.change_new_habit(scope, params)
+        # Fields of a kind that was just chosen aren't in the form yet
+        nil -> Habits.change_new_habit(scope, Map.merge(@new_habit, params))
         habit -> Habits.change_habit(scope, habit, params)
       end
 
@@ -387,6 +416,9 @@ defmodule LiripipWeb.HabitLive.Index do
       {:error, :not_found} ->
         put_not_found(socket)
 
+      {:error, :already_done} ->
+        put_already_done(socket, habit)
+
       {:error, _already_recorded} ->
         socket
         |> assign(pinned_id: nil)
@@ -408,6 +440,9 @@ defmodule LiripipWeb.HabitLive.Index do
       {:error, :not_found} ->
         put_not_found(socket)
 
+      {:error, :already_done} ->
+        put_already_done(socket, habit)
+
       {:error, changeset} ->
         assign(socket, completion_form: to_form(changeset))
     end
@@ -418,12 +453,19 @@ defmodule LiripipWeb.HabitLive.Index do
     socket
     |> clear_flash()
     |> assign(pinned_id: nil)
-    |> put_flash(:error, "This habit was archived or deleted.")
+    |> put_flash(:error, "This is no longer among your habits.")
+  end
+
+  defp put_already_done(socket, habit) do
+    socket
+    |> clear_flash()
+    |> assign(pinned_id: nil)
+    |> put_flash(:info, "#{habit.name} is already done.")
   end
 
   # Without this explanation, a tile that doesn't change would look broken
   defp backdated_message(habit, date) do
-    if Date.before?(date, habit.last_completed_on),
+    if habit.last_completed_on && Date.before?(date, habit.last_completed_on),
       do:
         "Added #{Format.date(date)}. #{habit.name} was last done later, " <>
           "on #{Format.date(habit.last_completed_on)}.",
@@ -461,6 +503,7 @@ defmodule LiripipWeb.HabitLive.Index do
         habits: habits,
         sections: Habits.divide_by_group(habits, groups),
         sort_form: to_form(%{"sort" => sort}, id: "sort"),
+        any_done?: Habits.any_done?(scope),
         any_archived?: Habits.any_archived?(scope)
       )
 

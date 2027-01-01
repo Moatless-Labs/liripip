@@ -154,7 +154,7 @@ defmodule LiripipWeb.HabitLive.Statistics do
       |> assign_longest()
     else
       socket
-      |> put_flash(:error, "This habit was deleted.")
+      |> put_flash(:error, "There are no statistics for this.")
       |> push_navigate(to: ~p"/")
     end
   end

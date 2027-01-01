@@ -16,11 +16,12 @@ defmodule LiripipWeb.HabitLive.Overview do
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.header>Statistics</.header>
 
-      <p :if={!@any_habits?} id="no-statistics" class="text-xl">
-        There is nothing to count yet. Add a habit, and this page shows how it goes.
+      <p :if={!@any_repeating?} id="no-statistics" class="text-xl">
+        There is nothing to count yet. Add a habit that repeats, and this page shows how it
+        goes.
       </p>
 
-      <section :if={@any_habits?} aria-labelledby="months-title">
+      <section :if={@any_repeating?} aria-labelledby="months-title">
         <h2 id="months-title" class="text-xl font-bold">Completions per month</h2>
         <ol id="months" class="months">
           <li :for={{month, count} <- @months} id={"month-#{month}"}>
@@ -35,7 +36,7 @@ defmodule LiripipWeb.HabitLive.Overview do
         </ol>
       </section>
 
-      <section :if={@any_habits?} aria-labelledby="neglected-title" class="pt-6">
+      <section :if={@any_repeating?} aria-labelledby="neglected-title" class="pt-6">
         <h2 id="neglected-title" class="text-xl font-bold">Most neglected</h2>
         <p id="neglected-explanation">
           The habits that are late for the largest share of the times they came due. Being overdue
@@ -97,7 +98,7 @@ defmodule LiripipWeb.HabitLive.Overview do
 
     assign(socket,
       today: today,
-      any_habits?: Habits.any_habits?(scope),
+      any_repeating?: Habits.any_repeating?(scope),
       months: months,
       busiest: months |> Enum.map(&elem(&1, 1)) |> Enum.max() |> max(1),
       neglected: Habits.list_neglected_habits(scope, today)

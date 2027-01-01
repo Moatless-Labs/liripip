@@ -7,6 +7,7 @@ defmodule LiripipWeb.HabitLive.Format do
   def time_left(%{days_left: days}) when days > 0, do: "#{count(days, "day")} left"
   def time_left(%{days_left: days}), do: "#{count(-days, "day")} overdue"
 
+  def interval(%{kind: :once}), do: "Once"
   def interval(%{interval_count: 1, interval_unit: unit}), do: "Every #{unit}"
   def interval(%{interval_count: n, interval_unit: unit}), do: "Every #{count(n, "#{unit}")}"
 
@@ -36,6 +37,23 @@ defmodule LiripipWeb.HabitLive.Format do
   def days_ago(days), do: "#{days} days ago"
 
   def date(date), do: Calendar.strftime(date, "%b %-d, %Y")
+
+  def last_done(%{last_completed_on: nil}), do: "Not yet"
+
+  def last_done(%{last_completed_on: date, urgency: %{days_since: days}}),
+    do: "#{date(date)} (#{days_ago(days)})"
+
+  @doc """
+  When a habit in the archive was due and done, in one line.
+  """
+  def summary(%{kind: :once, last_completed_on: nil} = habit),
+    do: "Once, due #{date(habit.due_on)}"
+
+  def summary(%{kind: :once} = habit), do: "Once, done #{date(habit.last_completed_on)}"
+  def summary(habit), do: "#{interval(habit)}, last done #{date(habit.last_completed_on)}"
+
+  def confirm_delete(%{kind: :once} = item),
+    do: "Delete \u201C#{item.name}\u201D? This can't be undone."
 
   def confirm_delete(habit),
     do: "Delete \u201C#{habit.name}\u201D and its history? This can't be undone."

@@ -31,10 +31,11 @@ defmodule LiripipWeb.HabitLive.Archived do
         >
           <div class="min-w-48 flex-1">
             <h2 class="text-xl font-bold leading-tight wrap-anywhere" phx-no-format><.habit_icon name={habit.icon} />{habit.name}</h2>
-            <p>{Format.interval(habit)}, last done {Format.date(habit.last_completed_on)}</p>
+            <p>{Format.summary(habit)}</p>
           </div>
           <div class="flex items-center gap-5">
             <.link
+              :if={habit.kind != :once}
               navigate={~p"/habits/#{habit}/statistics"}
               class="underline"
               aria-label={"Statistics of #{habit.name}"}
@@ -76,7 +77,7 @@ defmodule LiripipWeb.HabitLive.Archived do
   def handle_event("restore", %{"id" => id}, socket) do
     with %{} = habit <- find(socket, id),
          {:ok, _} <- Habits.restore_habit(socket.assigns.current_scope, habit) do
-      {:noreply, show(socket, :info, "#{habit.name} is back with your habits.")}
+      {:noreply, show(socket, :info, restored_message(habit))}
     else
       _ -> {:noreply, show(socket, :error, "This habit was restored or deleted.")}
     end
@@ -93,6 +94,11 @@ defmodule LiripipWeb.HabitLive.Archived do
 
   @impl true
   def handle_info(:habits_changed, socket), do: {:noreply, load_habits(socket)}
+
+  defp restored_message(%{kind: :once, last_completed_on: %Date{}} = item),
+    do: "#{item.name} is back under Done."
+
+  defp restored_message(habit), do: "#{habit.name} is back with your habits."
 
   defp find(socket, id), do: Enum.find(socket.assigns.habits, &(&1.id == id))
   defp show(socket, kind, message), do: socket |> clear_flash() |> put_flash(kind, message)
