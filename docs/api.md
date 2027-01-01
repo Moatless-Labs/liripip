@@ -3,8 +3,10 @@
 For apps that work with the habits of one person, such as those for phones.
 Every Liripip server has it, under `/api/v1`.
 
-Version 1 only gets additions, such as new fields and endpoints. Ignore fields
-you don't know. Anything that would break an app gets a new version.
+Version 1 can still change until the first release of Liripip. From then on it
+only gets additions, such as new fields, endpoints and [types](#habits) of
+habits, and anything that would break an app gets a new version. Ignore fields
+you don't know, and expect `null` where this page mentions it.
 
 Send these headers with each request. `Accept` makes sure that all errors are
 JSON too, and `Content-Type` is only needed when there is a body.

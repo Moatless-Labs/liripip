@@ -19,8 +19,8 @@ defmodule LiripipWeb.Router do
     plug :refuse_null_characters
   end
 
-  # See docs/api.md. Apps in use depend on this version, so it can only get
-  # additions. Other changes need a new one.
+  # See docs/api.md. From the first release on, apps in use depend on this
+  # version, so it can only get additions then. Other changes need a new one.
   scope "/api/v1", LiripipWeb.API do
     pipe_through :api
 
