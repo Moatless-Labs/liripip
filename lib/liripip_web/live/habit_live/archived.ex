@@ -4,6 +4,8 @@ defmodule LiripipWeb.HabitLive.Archived do
   """
   use LiripipWeb, :live_view
 
+  import LiripipWeb.HabitLive.Components, only: [habit_icon: 1]
+
   alias Liripip.Habits
   alias LiripipWeb.HabitLive.Format
 
@@ -28,7 +30,7 @@ defmodule LiripipWeb.HabitLive.Archived do
           class="flex flex-wrap items-center gap-x-5 gap-y-1 py-3"
         >
           <div class="min-w-48 flex-1">
-            <h2 class="text-xl font-bold leading-tight wrap-anywhere">{habit.name}</h2>
+            <h2 class="text-xl font-bold leading-tight wrap-anywhere" phx-no-format><.habit_icon name={habit.icon} />{habit.name}</h2>
             <p>{Format.interval(habit)}, last done {Format.date(habit.last_completed_on)}</p>
           </div>
           <div class="flex items-center gap-5">

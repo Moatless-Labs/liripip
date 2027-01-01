@@ -40,6 +40,23 @@ defmodule Liripip.Habits.HabitTest do
              errors_on(change.(String.duplicate("a", 2001)))
   end
 
+  test "an icon is optional, and one of those that exist" do
+    change = &Habit.changeset(&1, Map.put(@valid, :icon, &2))
+    icon = &Ecto.Changeset.get_field(&1, :icon)
+
+    assert icon.(change.(%Habit{}, "phone")) == "phone"
+    for none <- [nil, ""], do: assert(icon.(change.(%Habit{icon: "phone"}, none)) == nil)
+    # Saved under the name it has now
+    assert icon.(change.(%Habit{}, "help-circle")) == "circle-question-mark"
+
+    for unknown <- ["nope", "<svg>", "../phone", String.duplicate("a", 300)] do
+      assert errors_on(change.(%Habit{}, unknown)) == %{icon: ["is not a known icon"]}
+    end
+
+    # A later version of the icons may not have it anymore
+    assert change.(%Habit{icon: "dropped"}, "dropped").valid?
+  end
+
   test "completions can be today or earlier, but not in the future" do
     today = ~D[2026-03-10]
     changeset = &Completion.changeset(%Completion{}, %{completed_on: &1}, today)

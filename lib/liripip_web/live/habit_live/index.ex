@@ -11,6 +11,8 @@ defmodule LiripipWeb.HabitLive.Index do
   @undo_ms :timer.seconds(10)
   # How many more completions each "Show older" adds to the history
   @history_step 20
+  # How many more icons each "Show more" adds
+  @icon_step 64
 
   @impl true
   def render(assigns) do
@@ -135,7 +137,7 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :new} id="habit-dialog" title="Add a habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} />
+          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} icons={@icons} />
           <.input
             field={@form[:last_completed_on]}
             type="date"
@@ -149,10 +151,12 @@ defmodule LiripipWeb.HabitLive.Index do
 
       <.dialog :if={@live_action == :edit} id="habit-dialog" title="Edit habit" close={~p"/"}>
         <.form for={@form} id="habit-form" phx-change="validate" phx-submit="save">
-          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} />
+          <.habit_fields form={@form} groups={@groups} new_group?={@new_group?} icons={@icons} />
           <.button variant="primary" phx-disable-with="Saving...">Save changes</.button>
         </.form>
       </.dialog>
+
+      <form :if={@icons} id="icon-search" phx-change="search_icons" phx-submit="search_icons"></form>
     </Layouts.app>
     """
   end
@@ -170,13 +174,13 @@ defmodule LiripipWeb.HabitLive.Index do
     {:ok,
      socket
      |> assign(page_title: "Your habits", pinned_id: nil, completion_form: nil, undo: nil)
-     |> assign(history: nil, history_limit: @history_step, new_group?: false)
+     |> assign(history: nil, history_limit: @history_step, new_group?: false, icons: nil)
      |> load_habits()}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    socket = assign(socket, new_group?: false)
+    socket = assign(socket, new_group?: false, icons: nil)
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
@@ -313,6 +317,22 @@ defmodule LiripipWeb.HabitLive.Index do
      assign(socket, form: to_form(changeset, action: :validate), new_group?: new_group?)}
   end
 
+  def handle_event("toggle_icons", _params, %{assigns: %{icons: nil}} = socket),
+    do: {:noreply, load_icons(socket, "", @icon_step)}
+
+  def handle_event("toggle_icons", _params, socket), do: {:noreply, assign(socket, icons: nil)}
+
+  # Late, or repeated by a page that reconnects
+  def handle_event(event, _params, %{assigns: %{icons: nil}} = socket)
+      when event in ["search_icons", "more_icons"],
+      do: {:noreply, socket}
+
+  def handle_event("search_icons", %{"query" => query}, socket),
+    do: {:noreply, load_icons(socket, query, @icon_step)}
+
+  def handle_event("more_icons", _params, %{assigns: %{icons: icons}} = socket),
+    do: {:noreply, load_icons(socket, icons.query, length(icons.names) + @icon_step)}
+
   def handle_event("save", %{"habit" => params}, socket) do
     scope = socket.assigns.current_scope
     {new_group?, params} = group_params(params)
@@ -447,6 +467,11 @@ defmodule LiripipWeb.HabitLive.Index do
     if socket.assigns.history,
       do: load_history(socket, socket.assigns.history_limit),
       else: socket
+  end
+
+  defp load_icons(socket, query, limit) do
+    {names, rest} = query |> Habits.Icon.search() |> Enum.split(limit)
+    assign(socket, icons: %{query: query, names: names, more?: rest != []})
   end
 
   defp load_history(socket, limit) do
