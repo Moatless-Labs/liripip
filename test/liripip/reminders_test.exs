@@ -291,6 +291,26 @@ defmodule Liripip.RemindersTest do
       assert_email_sent()
     end
 
+    test "gives up at midnight", %{scope: scope} do
+      habit(scope, "Water the plants", 10)
+      turn_on(scope, %{hour: 23})
+      config = break_mail()
+
+      for minute <- [0, 15, 30, 45] do
+        log =
+          capture_log(fn -> send_due(DateTime.new!(~D[2026-03-01], Time.new!(23, minute, 1))) end)
+
+        assert log =~ "Could not send the email"
+        refute log =~ "Gave up"
+      end
+
+      Application.put_env(:liripip, Liripip.Mailer, config)
+      assert capture_log(fn -> send_due(~U[2026-03-02 00:00:01Z]) end) =~ "after 4 attempts"
+      refute_email_sent()
+
+      assert %{next_at: ~U[2026-03-02 23:00:00Z], failures: 0} = Reminders.get_reminder(scope)
+    end
+
     test "saving the settings keeps today's retry", %{scope: scope} do
       habit(scope, "Water the plants", 10)
       turn_on(scope)

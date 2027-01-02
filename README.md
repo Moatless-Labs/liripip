@@ -152,7 +152,7 @@ app's log says why.
 Everyone who turns on reminders gets up to one email a day. Mail services often
 limit how many you can send: with Resend's free plan it is 100 a day, and
 password resets count too. Reminders that can't be sent are tried again for
-three hours.
+three hours, but not after midnight.
 
 ## Apps
 

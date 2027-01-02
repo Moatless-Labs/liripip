@@ -19,7 +19,8 @@ defmodule Liripip.Reminders do
   # The mail library itself waits up to 20 minutes for each answer
   @send_timeout :timer.minutes(1)
 
-  # Together with a check every 15 minutes, this keeps trying for 3 hours.
+  # Together with a check every 15 minutes, this keeps trying for 3 hours, but
+  # not past midnight where the user is.
   # Less than 15 minutes, so that the next check certainly finds it.
   @retry_after_minutes 10
   @max_retries 12
@@ -218,6 +219,9 @@ defmodule Liripip.Reminders do
           |> Ecto.Changeset.change(last_day: last_day, next_at: next_at, failures: 0)
           |> Repo.update!()
 
+        # At midnight, since what was due today may be wrong tomorrow
+        if not send? and reminder.failures > 0, do: log_gave_up(reminder, reminder.failures)
+
         # Not an error, which would undo moving it on
         {:ok, if(send?, do: {reminder, claimed, user}, else: :not_today)}
       else
@@ -242,9 +246,8 @@ defmodule Liripip.Reminders do
   defp due?(habit), do: habit.urgency.days_left <= 0
 
   defp try_again_later(%{failures: failures} = reminder, _claimed, _now)
-       when failures >= @max_retries do
-    Logger.error("Gave up on today's reminder #{reminder.id} after #{failures + 1} attempts")
-  end
+       when failures >= @max_retries,
+       do: log_gave_up(reminder, failures + 1)
 
   # Unless it was turned off or changed in the meantime
   defp try_again_later(before, claimed, now) do
@@ -257,4 +260,7 @@ defmodule Liripip.Reminders do
       ]
     )
   end
+
+  defp log_gave_up(reminder, attempts),
+    do: Logger.error("Gave up on reminder #{reminder.id} for the day after #{attempts} attempts")
 end
