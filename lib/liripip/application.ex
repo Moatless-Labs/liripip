@@ -7,6 +7,8 @@ defmodule Liripip.Application do
 
   @impl true
   def start(_type, _args) do
+    LiripipWeb.LogFilter.install()
+
     children = [
       LiripipWeb.Telemetry,
       Liripip.Repo,
