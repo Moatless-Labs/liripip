@@ -96,9 +96,16 @@ defmodule LiripipWeb.Router do
       live "/users/reset-password/:token", UserLive.ResetPassword, :edit
       # Here because the email may be opened where nobody is logged in
       live "/users/confirm-email/:token", UserLive.ConfirmEmail, :edit
+      live "/reminders/turn-off/:token", UserLive.TurnOffReminders, :edit
     end
 
     post "/users/log-in", UserSessionController, :create
     delete "/users/log-out", UserSessionController, :delete
+  end
+
+  # Outside the :browser pipeline, because mail programs send this themselves:
+  # they have no session, and no CSRF token. The signed token is what counts.
+  scope "/", LiripipWeb do
+    post "/reminders/turn-off/:token", ReminderController, :turn_off
   end
 end
