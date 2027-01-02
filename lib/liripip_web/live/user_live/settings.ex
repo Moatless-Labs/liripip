@@ -3,7 +3,7 @@ defmodule LiripipWeb.UserLive.Settings do
 
   on_mount {LiripipWeb.UserAuth, :require_sudo_mode}
 
-  alias Liripip.{Accounts, Habits}
+  alias Liripip.{Accounts, Habits, Reminders}
   alias LiripipWeb.HabitLive.Format
   alias LiripipWeb.Wait
 
@@ -14,7 +14,7 @@ defmodule LiripipWeb.UserLive.Settings do
       <div class="text-center">
         <.header>
           Account Settings
-          <:subtitle>Change your timezone, email address or password</:subtitle>
+          <:subtitle>Change your timezone, reminders, email address or password</:subtitle>
         </.header>
       </div>
 
@@ -40,6 +40,37 @@ defmodule LiripipWeb.UserLive.Settings do
         </script>
         <.button variant="primary" phx-disable-with="Saving...">Save timezone</.button>
       </.form>
+
+      <%= if @mail_enabled do %>
+        <div class="divider" />
+
+        <.form
+          :if={@reminders_available}
+          for={@reminder_form}
+          id="reminder_form"
+          phx-submit="update_reminder"
+        >
+          <.input
+            field={@reminder_form[:enabled]}
+            type="checkbox"
+            label="Email me when habits are due"
+          />
+          <.input
+            field={@reminder_form[:hour]}
+            type="select"
+            label="Time"
+            options={for hour <- 0..23, do: {Format.hour(hour), hour}}
+          />
+          <p class="mb-2 text-sm">
+            One email a day, in your timezone, and only when something is due or overdue.
+          </p>
+          <.button variant="primary" phx-disable-with="Saving...">Save reminders</.button>
+        </.form>
+
+        <p :if={!@reminders_available} id="reminders-unconfirmed">
+          To get an email when habits are due, confirm your email address first.
+        </p>
+      <% end %>
 
       <div class="divider" />
 
@@ -130,6 +161,11 @@ defmodule LiripipWeb.UserLive.Settings do
     scope |> Habits.today() |> Date.diff(day) |> max(0) |> Format.days_ago()
   end
 
+  defp reminder_saved(%{enabled: false}), do: "Reminders are off."
+
+  defp reminder_saved(%{hour: hour}),
+    do: "Reminders are on. You'll get an email at #{Format.hour(hour)} when something is due."
+
   @impl true
   def mount(%{"token" => token}, _session, socket) do
     socket =
@@ -154,12 +190,18 @@ defmodule LiripipWeb.UserLive.Settings do
       |> assign(:current_email, user.email)
       |> assign(:devices, Accounts.list_devices(user))
       |> assign(:timezone_form, to_form(Accounts.change_user_timezone(user)))
+      |> assign(:mail_enabled, Accounts.mail_enabled?())
+      |> assign(:reminders_available, Reminders.available?(user))
+      |> assign(:reminder_form, reminder_form(socket.assigns.current_scope))
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
 
     {:ok, socket}
   end
+
+  defp reminder_form(scope),
+    do: scope |> Reminders.get_reminder() |> Reminders.change_reminder() |> to_form()
 
   @impl true
   def handle_event("update_timezone", %{"user" => params}, socket) do
@@ -172,6 +214,24 @@ defmodule LiripipWeb.UserLive.Settings do
 
       {:error, changeset} ->
         {:noreply, assign(socket, :timezone_form, to_form(changeset))}
+    end
+  end
+
+  def handle_event("update_reminder", %{"reminder" => params}, socket) do
+    socket = clear_flash(socket)
+
+    case Reminders.save_reminder(socket.assigns.current_scope, params) do
+      {:ok, reminder} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, reminder_saved(reminder))
+         |> assign(:reminder_form, reminder |> Reminders.change_reminder() |> to_form())}
+
+      {:error, :unavailable} ->
+        {:noreply, put_flash(socket, :error, "Confirm your email address first.")}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :reminder_form, to_form(changeset))}
     end
   end
 
