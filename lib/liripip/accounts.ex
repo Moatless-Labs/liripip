@@ -301,6 +301,9 @@ defmodule Liripip.Accounts do
   """
   def update_user_timezone(user, attrs) do
     Repo.transact(fn ->
+      # Read again, because the given user may be from before another change
+      user = Repo.one!(from u in User, where: u.id == ^user.id, lock: "FOR UPDATE")
+
       with {:ok, user} <- user |> User.timezone_changeset(attrs) |> Repo.update() do
         :ok = Reminders.follow_timezone(user)
         {:ok, user}

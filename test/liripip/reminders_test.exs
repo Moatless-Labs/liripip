@@ -65,6 +65,17 @@ defmodule Liripip.RemindersTest do
     assert %{hour: 8, minute: 0} = DateTime.shift_zone!(next_at, "Asia/Kolkata")
   end
 
+  test "a page from before another change saves the timezone it shows", %{scope: scope} do
+    {:ok, old} = Accounts.update_user_timezone(scope.user, %{timezone: "Europe/Copenhagen"})
+    turn_on(scope)
+    {:ok, _} = Accounts.update_user_timezone(old, %{timezone: "Asia/Kolkata"})
+    {:ok, _} = Accounts.update_user_timezone(old, %{timezone: "Europe/Copenhagen"})
+
+    assert Repo.reload!(old).timezone == "Europe/Copenhagen"
+    next_at = Reminders.get_reminder(scope).next_at
+    assert %{hour: 8, minute: 0} = DateTime.shift_zone!(next_at, "Europe/Copenhagen")
+  end
+
   test "changing the timezone leaves a reminder that is off alone", %{scope: scope} do
     {:ok, _} = Reminders.save_reminder(scope, %{enabled: false})
     {:ok, _} = Accounts.update_user_timezone(scope.user, %{timezone: "Asia/Kolkata"})
