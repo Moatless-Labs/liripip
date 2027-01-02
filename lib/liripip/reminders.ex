@@ -149,7 +149,8 @@ defmodule Liripip.Reminders do
           |> Ecto.Changeset.change(last_day: last_day, next_at: next_at, failures: 0)
           |> Repo.update!()
 
-        if send?, do: {:ok, {reminder, claimed, user}}, else: {:error, :not_today}
+        # Not an error, which would undo moving it on
+        {:ok, if(send?, do: {reminder, claimed, user}, else: :not_today)}
       else
         nil -> {:error, :taken}
       end

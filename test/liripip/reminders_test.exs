@@ -184,6 +184,7 @@ defmodule Liripip.RemindersTest do
       scope.user |> Ecto.Changeset.change(confirmed_at: nil) |> Repo.update!()
       send_due(@eight)
       refute_email_sent()
+      assert Reminders.get_reminder(scope).next_at == ~U[2026-03-02 08:00:00Z]
     end
 
     test "is later the same day if the server was down, but not the next day", %{scope: scope} do
