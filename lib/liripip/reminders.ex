@@ -16,6 +16,9 @@ defmodule Liripip.Reminders do
   # How many emails to send at once. Mail services limit requests per second.
   @at_once 4
 
+  # The mail library itself waits up to 20 minutes for each answer
+  @send_timeout :timer.minutes(1)
+
   # Together with a check every 15 minutes, this keeps trying for 3 hours.
   # Less than 15 minutes, so that the next check certainly finds it.
   @retry_after_minutes 10
@@ -104,30 +107,81 @@ defmodule Liripip.Reminders do
 
   `links` is a module with `app/0` and `turn_off/1`, which make the links in
   the email. Several copies of the app can do this at the same time.
-  """
-  def send_due(links, now \\ DateTime.utc_now()) do
-    # Separate processes, so that one that fails doesn't stop the others
-    Liripip.TaskSupervisor
-    |> Task.Supervisor.async_stream_nolink(due_ids(now), &send_reminder(&1, links, now),
-      max_concurrency: @at_once,
-      ordered: false,
-      timeout: :infinity
-    )
-    |> Stream.run()
-  end
 
-  @doc false
-  def due_query(now), do: from(r in Reminder, where: r.next_at <= ^now, order_by: r.next_at)
+  If the mail server takes longer than the `:send_timeout` in milliseconds, the
+  rest is left for the next time. Otherwise each email could take that long.
+  """
+  def send_due(links, now \\ DateTime.utc_now(), opts \\ []) do
+    timeout = Keyword.get(opts, :send_timeout, @send_timeout)
+
+    now
+    |> due_ids()
+    |> Enum.chunk_every(@at_once)
+    |> Enum.reduce_while(:ok, fn ids, :ok ->
+      claims = Enum.flat_map(ids, &claim_safely(&1, now))
+
+      if claims |> send_all(links, now, timeout) |> Enum.member?(:timeout),
+        do: {:halt, :ok},
+        else: {:cont, :ok}
+    end)
+  end
 
   defp due_ids(now), do: now |> due_query() |> select([r], r.id) |> Repo.all()
 
-  defp send_reminder(id, links, now) do
-    with {:ok, {before, claimed, user}} <- claim(id, now),
-         [_ | _] = habits <- due_habits(user, now),
-         {:error, _reason} <-
+  defp due_query(now), do: from(r in Reminder, where: r.next_at <= ^now, order_by: r.next_at)
+
+  # Sends in other processes, which can be stopped, but deals with failures here
+  defp send_all(claims, links, now, timeout) do
+    Liripip.TaskSupervisor
+    |> Task.Supervisor.async_stream_nolink(
+      claims,
+      fn {_before, _claimed, user} -> send_safely(user, links, now) end,
+      max_concurrency: @at_once,
+      timeout: timeout,
+      on_timeout: :kill_task
+    )
+    |> Enum.zip_with(claims, fn result, {before, claimed, _user} ->
+      case result do
+        {:ok, :ok} ->
+          :ok
+
+        {:ok, :error} ->
+          try_again_later(before, claimed, now)
+          :error
+
+        {:exit, reason} ->
+          Logger.error("Sending reminder #{claimed.id} was stopped: #{inspect(reason)}")
+          try_again_later(before, claimed, now)
+          reason
+      end
+    end)
+  end
+
+  defp send_safely(user, links, now) do
+    with [_ | _] = habits <- due_habits(user, now),
+         {:error, _logged} <-
            UserNotifier.deliver_reminder(user, habits, links.app(), links.turn_off(user.id)) do
-      try_again_later(before, claimed, now)
+      :error
+    else
+      _sent_or_nothing_due -> :ok
     end
+  rescue
+    # Left to crash, the log would show the user
+    error ->
+      Logger.error("Could not send a reminder: #{Exception.message(error)}")
+      :error
+  end
+
+  # One that can't be claimed must not keep the others from being sent
+  defp claim_safely(id, now) do
+    case claim(id, now) do
+      {:ok, {_before, _claimed, _user} = claim} -> [claim]
+      _taken_or_not_today -> []
+    end
+  rescue
+    error ->
+      Logger.error("Could not prepare reminder #{id}: #{Exception.message(error)}")
+      []
   end
 
   # Moves the reminder on to the next day before sending anything, so that

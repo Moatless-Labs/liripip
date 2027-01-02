@@ -100,9 +100,19 @@ defmodule Liripip.RemindersTest do
       habit
     end
 
-    defp break_mail do
+    # Of all emails so far, which are sent in no particular order
+    defp recipients(found \\ []) do
+      receive do
+        {:email, %{to: [{_name, address}]}} -> recipients([address | found])
+      after
+        0 -> Enum.sort(found)
+      end
+    end
+
+    defp break_mail(settings \\ []) do
       config = Application.fetch_env!(:liripip, Liripip.Mailer)
-      Application.put_env(:liripip, Liripip.Mailer, adapter: Liripip.BrokenMailAdapter)
+      settings = [adapter: Liripip.BrokenMailAdapter] ++ settings
+      Application.put_env(:liripip, Liripip.Mailer, settings)
       on_exit(fn -> Application.put_env(:liripip, Liripip.Mailer, config) end)
       config
     end
@@ -209,8 +219,7 @@ defmodule Liripip.RemindersTest do
       end
 
       1..4 |> Enum.map(fn _ -> Task.async(fn -> send_due(@eight) end) end) |> Task.await_many()
-      for scope <- scopes, do: assert_email_sent(to: scope.user.email)
-      refute_email_sent()
+      assert recipients() == scopes |> Enum.map(& &1.user.email) |> Enum.sort()
     end
 
     test "tries again if sending fails", %{scope: scope} do
@@ -225,6 +234,43 @@ defmodule Liripip.RemindersTest do
       assert_email_sent()
       send_due(~U[2026-03-01 08:30:01Z])
       refute_email_sent()
+    end
+
+    test "tries again after a crash, without the address in the log", %{scope: scope} do
+      habit(scope, "Water the plants", 10)
+      turn_on(scope)
+      config = break_mail(crash: true)
+
+      log = capture_log(fn -> send_due(@eight) end)
+      assert log =~ "crashed"
+      refute log =~ scope.user.email
+
+      Application.put_env(:liripip, Liripip.Mailer, config)
+      send_due(~U[2026-03-01 08:15:01Z])
+      assert_email_sent()
+    end
+
+    test "a mail server that hangs is left alone until the next check", %{scope: scope} do
+      scopes = [scope | for(_ <- 1..5, do: user_scope_fixture())]
+
+      for scope <- scopes do
+        habit(scope, "Water the plants", 10)
+        turn_on(scope)
+      end
+
+      config = break_mail(hang: true)
+
+      log =
+        capture_log(fn ->
+          Reminders.send_due(LiripipWeb.ReminderLinks, @eight, send_timeout: 50)
+        end)
+
+      # Only those that were sent at the same time
+      assert log |> String.split("was stopped: :timeout") |> length() == 1 + 4
+
+      Application.put_env(:liripip, Liripip.Mailer, config)
+      send_due(~U[2026-03-01 08:15:01Z])
+      assert recipients() == scopes |> Enum.map(& &1.user.email) |> Enum.sort()
     end
 
     test "gives up after three hours, until the next day", %{scope: scope} do
