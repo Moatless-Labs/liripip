@@ -5,6 +5,7 @@ defmodule Liripip.Accounts do
 
   import Ecto.Query, warn: false
   alias Liripip.RateLimit
+  alias Liripip.Reminders
   alias Liripip.Repo
 
   alias Liripip.Accounts.{User, UserToken, UserNotifier}
@@ -296,12 +297,15 @@ defmodule Liripip.Accounts do
   def change_user_timezone(user, attrs \\ %{}), do: User.timezone_changeset(user, attrs)
 
   @doc """
-  Updates the user timezone.
+  Updates the user timezone. Their reminder stays at the same hour of the day.
   """
   def update_user_timezone(user, attrs) do
-    user
-    |> User.timezone_changeset(attrs)
-    |> Repo.update()
+    Repo.transact(fn ->
+      with {:ok, user} <- user |> User.timezone_changeset(attrs) |> Repo.update() do
+        :ok = Reminders.follow_timezone(user)
+        {:ok, user}
+      end
+    end)
   end
 
   @doc """
