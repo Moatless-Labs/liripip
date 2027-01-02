@@ -133,6 +133,21 @@ copies running side by side would each count on their own.
 | `SMTP_STARTTLS` | `true` | `false` sends mail unencrypted; only for a server on your own network |
 | `MAIL_FROM` | `liripip@localhost` | The sender's address |
 
+Any SMTP server works for email. With [Resend](https://resend.com), for example,
+verify a domain there, create an API key with sending access, and use:
+
+```
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=587
+SMTP_USERNAME=resend
+SMTP_PASSWORD=your API key
+MAIL_FROM=liripip@mail.example.com
+```
+
+The username really is `resend`, and the sender has to be on the domain you
+verified. For port 465, also set `SMTP_SSL=true`. If an email can't be sent, the
+app's log says why.
+
 ## Apps
 
 Apps can use the [API](docs/api.md) of any Liripip server. They log in with your
