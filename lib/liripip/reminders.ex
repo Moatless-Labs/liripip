@@ -5,10 +5,21 @@ defmodule Liripip.Reminders do
 
   import Ecto.Query, warn: false
 
+  require Logger
+
   alias Liripip.Accounts
-  alias Liripip.Accounts.{Scope, User}
+  alias Liripip.Accounts.{Scope, User, UserNotifier}
+  alias Liripip.Habits
   alias Liripip.Reminders.Reminder
   alias Liripip.Repo
+
+  # How many emails to send at once. Mail services limit requests per second.
+  @at_once 4
+
+  # Together with a check every 15 minutes, this keeps trying for 3 hours.
+  # Less than 15 minutes, so that the next check certainly finds it.
+  @retry_after_minutes 10
+  @max_retries 12
 
   @doc """
   The user's reminder, which is off if they never chose anything.
@@ -86,5 +97,94 @@ defmodule Liripip.Reminders do
     )
 
     :ok
+  end
+
+  @doc """
+  Sends all reminders whose time has come.
+
+  `links` is a module with `app/0` and `turn_off/1`, which make the links in
+  the email. Several copies of the app can do this at the same time.
+  """
+  def send_due(links, now \\ DateTime.utc_now()) do
+    # Separate processes, so that one that fails doesn't stop the others
+    Liripip.TaskSupervisor
+    |> Task.Supervisor.async_stream_nolink(due_ids(now), &send_reminder(&1, links, now),
+      max_concurrency: @at_once,
+      ordered: false,
+      timeout: :infinity
+    )
+    |> Stream.run()
+  end
+
+  @doc false
+  def due_query(now), do: from(r in Reminder, where: r.next_at <= ^now, order_by: r.next_at)
+
+  defp due_ids(now), do: now |> due_query() |> select([r], r.id) |> Repo.all()
+
+  defp send_reminder(id, links, now) do
+    with {:ok, {before, claimed, user}} <- claim(id, now),
+         [_ | _] = habits <- due_habits(user, now),
+         {:error, _reason} <-
+           UserNotifier.deliver_reminder(user, habits, links.app(), links.turn_off(user.id)) do
+      try_again_later(before, claimed, now)
+    end
+  end
+
+  # Moves the reminder on to the next day before sending anything, so that
+  # nobody else sends it. If the app stops in between, the email is lost,
+  # which is better than sending it twice.
+  defp claim(id, now) do
+    Repo.transact(fn ->
+      query = from r in due_query(now), where: r.id == ^id, lock: "FOR UPDATE SKIP LOCKED"
+
+      with %Reminder{} = reminder <- Repo.one(query) do
+        user = Repo.get!(User, reminder.user_id)
+        today = Habits.local_date(now, Scope.for_user(user))
+        send? = send_today?(reminder, user, today, now)
+        last_day = if send?, do: today, else: reminder.last_day
+        next_at = Reminder.next_at(%{reminder | last_day: last_day}, user.timezone, now)
+
+        claimed =
+          reminder
+          |> Ecto.Changeset.change(last_day: last_day, next_at: next_at, failures: 0)
+          |> Repo.update!()
+
+        if send?, do: {:ok, {reminder, claimed, user}}, else: {:error, :not_today}
+      else
+        nil -> {:error, :taken}
+      end
+    end)
+  end
+
+  # After a while without the server, the time may have been on an earlier day.
+  # Then only today's counts, which may be yet to come.
+  defp send_today?(reminder, user, today, now) do
+    available?(user) and
+      (reminder.last_day == nil or Date.before?(reminder.last_day, today)) and
+      not DateTime.after?(Reminder.at(today, reminder.hour, user.timezone), now)
+  end
+
+  defp due_habits(user, now) do
+    scope = Scope.for_user(user)
+    scope |> Habits.list_habits(Habits.local_date(now, scope)) |> Enum.filter(&due?/1)
+  end
+
+  defp due?(habit), do: habit.urgency.days_left <= 0
+
+  defp try_again_later(%{failures: failures} = reminder, _claimed, _now)
+       when failures >= @max_retries do
+    Logger.error("Gave up on today's reminder #{reminder.id} after #{failures + 1} attempts")
+  end
+
+  # Unless it was turned off or changed in the meantime
+  defp try_again_later(before, claimed, now) do
+    Repo.update_all(
+      from(r in Reminder, where: r.id == ^claimed.id and r.next_at == ^claimed.next_at),
+      set: [
+        next_at: now |> DateTime.add(@retry_after_minutes, :minute) |> DateTime.truncate(:second),
+        last_day: before.last_day,
+        failures: before.failures + 1
+      ]
+    )
   end
 end

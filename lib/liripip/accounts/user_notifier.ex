@@ -6,13 +6,14 @@ defmodule Liripip.Accounts.UserNotifier do
   alias Liripip.Mailer
 
   # Delivers the email using the application mailer.
-  defp deliver(recipient, subject, body) do
+  defp deliver(recipient, subject, body, headers \\ %{}) do
     email =
       new()
       |> to(recipient)
       |> from({"Liripip", Application.fetch_env!(:liripip, :mail_from)})
       |> subject(subject)
       |> text_body(body)
+      |> Map.put(:headers, headers)
 
     case Mailer.deliver(email) do
       {:ok, _metadata} ->
@@ -86,4 +87,40 @@ defmodule Liripip.Accounts.UserNotifier do
     If you didn't ask for this, you can ignore this email.
     """)
   end
+
+  @doc """
+  Deliver a list of the habits that are due, in the given order.
+
+  The subject leaves out their names, since it may show on a locked screen.
+  """
+  def deliver_reminder(user, habits, app_url, turn_off_url) do
+    subject =
+      case length(habits) do
+        1 -> "1 habit is due"
+        count -> "#{count} habits are due"
+      end
+
+    body = """
+    #{subject}:
+
+    #{Enum.map_join(habits, "\n", &"- #{&1.name} (#{due(&1.urgency)})")}
+
+    Open Liripip:
+    #{app_url}
+
+    You get this email on days when something is due, because you turned on
+    reminders. To turn them off, visit:
+    #{turn_off_url}
+    """
+
+    # Lets mail programs offer an "Unsubscribe" button, see RFC 8058
+    deliver(user.email, subject, body, %{
+      "List-Unsubscribe" => "<#{turn_off_url}>",
+      "List-Unsubscribe-Post" => "List-Unsubscribe=One-Click"
+    })
+  end
+
+  defp due(%{days_left: 0}), do: "due today"
+  defp due(%{days_left: -1}), do: "1 day overdue"
+  defp due(%{days_left: days}), do: "#{-days} days overdue"
 end
