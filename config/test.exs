@@ -26,6 +26,9 @@ config :liripip, LiripipWeb.Endpoint,
 # In test we don't send emails
 config :liripip, Liripip.Mailer, adapter: Swoosh.Adapters.Test
 
+# Tests send reminders themselves, at the time they choose
+config :liripip, Liripip.Reminders.Scheduler, enabled: false
+
 # Disable swoosh api client as it is only required for production adapters
 config :swoosh, :api_client, false
 

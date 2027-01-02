@@ -8,7 +8,7 @@ defmodule LiripipWeb.LogFilter do
   """
 
   # The routes in the router that end in a `:token`
-  @secret_link ~r"(/users/(?:reset-password|confirm-email|settings/confirm-email)/)[^/?\s\"]+"
+  @secret_link ~r"(/(?:users/(?:reset-password|confirm-email|settings/confirm-email)|reminders/turn-off)/)[^/?\s\"]+"
 
   @doc """
   Starts filtering everything that is logged.

@@ -86,6 +86,8 @@ defmodule LiripipWeb.HabitLive.Format do
   def days_ago(1), do: "yesterday"
   def days_ago(days), do: "#{days} days ago"
 
+  def hour(hour), do: hour |> Time.new!(0, 0) |> Calendar.strftime("%H:%M")
+
   def date(date), do: Calendar.strftime(date, "%b %-d, %Y")
 
   def last_done(%{last_completed_on: nil}), do: "Not yet"

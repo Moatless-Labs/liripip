@@ -16,8 +16,10 @@ defmodule Liripip.Application do
       {Phoenix.PubSub, name: Liripip.PubSub},
       {Task.Supervisor, name: Liripip.TaskSupervisor},
       {Liripip.RateLimit, []},
-      # Start to serve requests, typically the last entry
-      LiripipWeb.Endpoint
+      # Start to serve requests
+      LiripipWeb.Endpoint,
+      # After the endpoint, which knows the address for the links
+      {Liripip.Reminders.Scheduler, links: LiripipWeb.ReminderLinks}
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html

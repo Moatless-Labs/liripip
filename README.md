@@ -27,6 +27,7 @@ the longer it's been, the longer the tail.
 - **One-off items** with a due date, such as renewing a passport, sit among the habits until they are done.
 - **Describe** a habit with anything you need when it comes due, such as a link to book an appointment.
 - **Choose an icon** for a habit to find its tile faster.
+- **Get a reminder** by email at an hour you choose, on days when something is due. It's off until you turn it on in the settings.
 - Open the details to record an earlier day, edit the habit, or delete it.
 
 ## Host it yourself
@@ -126,7 +127,7 @@ copies running side by side would each count on their own.
 | `LIRIPIP_PORT` | `4000` | The port on this machine |
 | `LIRIPIP_SIGNUP_ENABLED` | `true` | Whether anyone can create an account |
 | `LIRIPIP_TRUSTED_PROXIES` | `0` | How many [reverse proxies](#behind-a-reverse-proxy) are in front |
-| `SMTP_HOST` | none | Turns on password resets by email, and asks people to confirm their address |
+| `SMTP_HOST` | none | Turns on password resets and reminders by email, and asks people to confirm their address |
 | `SMTP_PORT` | `587` | |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | |
 | `SMTP_SSL` | `false` | `true` for servers that use TLS from the start, usually on port 465 |
@@ -147,6 +148,11 @@ MAIL_FROM=liripip@mail.example.com
 The username really is `resend`, and the sender has to be on the domain you
 verified. For port 465, also set `SMTP_SSL=true`. If an email can't be sent, the
 app's log says why.
+
+Everyone who turns on reminders gets up to one email a day. Mail services often
+limit how many you can send: with Resend's free plan it is 100 a day, and
+password resets count too. Reminders that can't be sent are tried again for
+three hours, but not after midnight.
 
 ## Apps
 
