@@ -291,6 +291,28 @@ defmodule Liripip.RemindersTest do
       assert_email_sent()
     end
 
+    test "saving the settings keeps today's retry", %{scope: scope} do
+      habit(scope, "Water the plants", 10)
+      turn_on(scope)
+      config = break_mail()
+      capture_log(fn -> send_due(@eight) end)
+      turn_on(scope, %{hour: 7}, ~U[2026-03-01 08:05:00Z])
+
+      Application.put_env(:liripip, Liripip.Mailer, config)
+      send_due(~U[2026-03-01 08:15:01Z])
+      assert_email_sent()
+      assert Reminders.get_reminder(scope).next_at == ~U[2026-03-02 07:00:00Z]
+    end
+
+    test "choosing an hour later today replaces the retry", %{scope: scope} do
+      habit(scope, "Water the plants", 10)
+      turn_on(scope)
+      break_mail()
+      capture_log(fn -> send_due(@eight) end)
+      turn_on(scope, %{hour: 20}, ~U[2026-03-01 08:05:00Z])
+      assert %{next_at: ~U[2026-03-01 20:00:00Z], failures: 0} = Reminders.get_reminder(scope)
+    end
+
     test "a failed email doesn't turn reminders on again", %{scope: scope} do
       habit(scope, "Water the plants", 10)
       turn_on(scope)

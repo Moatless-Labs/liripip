@@ -75,8 +75,23 @@ defmodule Liripip.Reminders do
 
   defp put_next_at(changeset, user, now) do
     reminder = Ecto.Changeset.apply_changes(changeset)
-    next_at = if reminder.enabled, do: Reminder.next_at(reminder, user.timezone, now)
+
+    cond do
+      not reminder.enabled -> Ecto.Changeset.change(changeset, next_at: nil, failures: 0)
+      waiting_for_retry?(reminder, user, now) -> changeset
+      true -> put_fresh_next_at(changeset, reminder, user, now)
+    end
+  end
+
+  defp put_fresh_next_at(changeset, reminder, user, now) do
+    next_at = Reminder.next_at(reminder, user.timezone, now)
     Ecto.Changeset.change(changeset, next_at: next_at, failures: 0)
+  end
+
+  # Today's email failed and is still to be sent, also at the new hour
+  defp waiting_for_retry?(%{failures: failures, next_at: next_at} = reminder, user, now) do
+    today = Habits.local_date(now, Scope.for_user(user))
+    failures > 0 and next_at != nil and send_today?(reminder, user, today, now)
   end
 
   @doc """
