@@ -128,7 +128,8 @@ if config_env() == :prod do
   config :liripip, :mail_enabled, smtp_host not in [nil, ""]
 
   if smtp_host not in [nil, ""] do
-    smtp_username = System.get_env("SMTP_USERNAME")
+    # Empty instead of missing, which Swoosh refuses even without a login
+    smtp_username = System.get_env("SMTP_USERNAME", "")
 
     mail_from =
       System.get_env("MAIL_FROM") ||
@@ -151,8 +152,8 @@ if config_env() == :prod do
       relay: smtp_host,
       port: String.to_integer(System.get_env("SMTP_PORT") || "587"),
       username: smtp_username,
-      password: System.get_env("SMTP_PASSWORD"),
-      auth: if(smtp_username in [nil, ""], do: :never, else: :always),
+      password: System.get_env("SMTP_PASSWORD", ""),
+      auth: if(smtp_username == "", do: :never, else: :always),
       # SMTP_SSL=true is for servers that expect TLS from the first byte,
       # usually on port 465. Otherwise STARTTLS is required unless disabled.
       ssl: System.get_env("SMTP_SSL") == "true",
